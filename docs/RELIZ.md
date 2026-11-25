@@ -1,5 +1,10 @@
 Klinikalar shu kechasi o'zi yangilanadi. Yangilanishdan keyin biror narsa ishlamasa — Palantir o'zi oldingi nashrga qaytadi.
 
+## 0.4.44 da yangi
+
+- **Hamma reklama kabinetlari bitta tugmada:** mijozlar kabinetlarini boshqarsangiz, «Claude orqali ulash» hammasini birdan ulaydi. Telegram'da kabinet nomini aytasiz («Xatna'da …»), Targetolog o'sha kabinetda ishlaydi; tushunarsiz bo'lsa — so'raydi.
+- **Har kabinetga o'z limiti:** panelda kabinetlar ro'yxati, har biriga limit o'z valyutasida. Limitsiz kabinetda Targetolog o'qiydi, tahlil qiladi, pauzada quradi va to'xtatadi — pul sarflaydigan hech narsa yoqilmaydi. Kuzatuv har kabinetni o'z limiti bilan tekshiradi.
+
 ## 0.4.43 da yangi
 
 - **Telefondagi AI ovozi tozaroq:** telefon liniyasida «s», «sh», «ch» tovushlari xirillab chiqardi — endi ovoz liniyaga to'g'ri siqiladi.
