@@ -19,7 +19,8 @@ import { caiOne, callMeta, connector, stateText } from './claudeai';
 import { connect } from './campaigns';
 import { graph } from './graph';
 import { endpointOf, mcpWorks, type AdsVia } from './mcpClient';
-import { TargetError, adsStore } from './store';
+import { CURRENCIES } from './plan';
+import { TargetError, accountsOf, adsStore, mcpStore } from './store';
 
 const PENDING_MS = 3_600_000;
 /** Hub navbatida kechikib kelgan ruxsat (klinika o'chiq edi) — eskirgan: egasi qayta bosadi */
@@ -90,7 +91,7 @@ async function claudeaiAssets(): Promise<{ accounts: HubAccount[]; pages: HubPag
   const acc = await metaJson('ads_get_ad_accounts', callMeta('report_measure_or_look_up')) as { ad_accounts?: unknown };
   if (!Array.isArray(acc.ad_accounts)) throw new TargetError("Meta kabinetlar ro'yxatini bermadi");
   const accounts = (acc.ad_accounts as Record<string, unknown>[]).filter(a => a && typeof a === 'object').slice(0, LIST_LIMIT)
-    .map(a => ({ id: String(a.ad_account_id ?? ''), name: String(a.ad_account_name ?? ''), currency: String(a.currency ?? '').toUpperCase(), active: a.account_status === 'ACTIVE' && a.is_queryable !== false && a.is_ads_mcp_enabled !== false }))
+    .map(a => ({ id: String(a.ad_account_id ?? '').replace(/^act_/, ''), name: String(a.ad_account_name ?? ''), currency: String(a.currency ?? '').toUpperCase(), active: a.account_status === 'ACTIVE' && a.is_queryable !== false && a.is_ads_mcp_enabled !== false }))
     .filter(a => /^\d{5,20}$/.test(a.id));
   const pages = pagesIn(await metaJson('ads_get_user_pages', callMeta('report_measure_or_look_up')).catch(() => null));
   return { accounts, pages };
@@ -218,10 +219,12 @@ export async function connectPipeboard(biz: BusinessRow, raw: string, now = Date
 }
 
 /**
- * Egasi claude.ai'da Meta Ads ulagichini qo'shgan: ulagich bormi va ulanganmi → kabinetlar va sahifalar → bittadan bo'lsa (yoki avval
- * ulangani ro'yxatda) — o'zi ulanadi; aks holda panelda tanlash (1 soat). connected — o'zi ulandimi
+ * Egasi claude.ai'da Meta Ads ulagichini qo'shgan: ulagich bormi va ulanganmi → kabinetlar va sahifalar → HAMMA faol kabinet bir
+ * tugmada ulanadi (egasi agentlik kabi mijozlar kabinetlarini boshqaradi). Asosiysi — avval ulangani (uning limitlari saqlanadi),
+ * bo'lmasa birinchisi. Har kabinetning o'z limiti: limiti yo'q kabinetda o'qish, tahlil va to'xtatish ishlaydi, pul sarflaydigan
+ * hech narsa yoqilmaydi. Qayta bosish — ro'yxatni yangilaydi (yangi mijoz kabineti qo'shiladi)
  */
-export async function connectClaudeAi(biz: BusinessRow, now = Date.now()): Promise<{ connected: boolean }> {
+export async function connectClaudeAi(biz: BusinessRow): Promise<{ connected: boolean }> {
   const k = await connector(true);
   if (k.state !== 'connected') throw new TargetError(stateText(k.state));
   let assets: { accounts: HubAccount[]; pages: HubPage[] };
@@ -230,21 +233,18 @@ export async function connectClaudeAi(biz: BusinessRow, now = Date.now()): Promi
   } catch (e) {
     throw new TargetError(`claude.ai ulagichidan kabinetlar o'qilmadi: ${(e as Error).message}`);
   }
-  if (!assets.accounts.some(a => a.active)) throw new TargetError("claude.ai'dagi Meta ulagichida faol reklama kabineti ko'rinmadi — ulagichga ruxsat berishda kabinetni belgilang");
+  const usable = assets.accounts.filter(a => a.active);
+  if (!usable.length) throw new TargetError("claude.ai'dagi Meta ulagichida faol reklama kabineti ko'rinmadi — ulagichga ruxsat berishda kabinetni belgilang");
   if (!assets.pages.length) throw new TargetError("claude.ai'dagi Meta ulagichida Facebook sahifa ko'rinmadi — ulagichga ruxsat berishda sahifani ham belgilang");
-  const pick = autoPick(adsStore.connection(biz.id), assets);
-  if (pick) {
-    try {
-      await connect(biz, { token: '', ...pick, igActorId: pick.igActorId, expiresAt: null, via: 'claudeai' });
-      pending.delete(biz.id);
-      return { connected: true };
-    } catch (e) {
-      if (!(e instanceof TargetError)) throw e;
-      // Kabinet faol emas yoki valyuta mos emas — egasi boshqasini tanlasin
-    }
-  }
-  pending.set(biz.id, { token: '', expiresAt: null, ...assets, until: now + PENDING_MS, via: 'claudeai' });
-  return { connected: false };
+  const prev = adsStore.connection(biz.id);
+  const primary = (prev && usable.find(a => a.id === prev.adAccountId)) || usable.find(a => CURRENCIES.has(a.currency)) || usable[0];
+  const page = (prev && assets.pages.find(p => p.id === prev.pageId)) || assets.pages[0];
+  // Kuzatuvdagi kampaniyasi bor kabinet ro'yxatdan tushib qolmasin (kuzatuv uni tekshirishda davom etadi va egasini ogohlantiradi)
+  const keep = prev ? accountsOf(prev).filter(a => !usable.some(u => u.id === a.id) && mcpStore.active(biz.id).some(t => (t.accountId ?? prev.adAccountId) === a.id)) : [];
+  const accounts = [...usable.map(a => ({ id: a.id, name: a.name, currency: a.currency })), ...keep];
+  await connect(biz, { token: '', adAccountId: primary.id, pageId: page.id, igActorId: page.igId, expiresAt: null, via: 'claudeai', accounts });
+  pending.delete(biz.id);
+  return { connected: true };
 }
 
 /** Kanallar nazorati: token muddati yaqin (Facebook orqali ulanganda 60 kun; uzaytirib bo'lmaydi — egasi qayta kiradi) */

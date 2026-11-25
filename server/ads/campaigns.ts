@@ -23,7 +23,7 @@ import { campaignOf } from './entity';
 import { AdsError, graph, graphUpload } from './graph';
 import { CURRENCIES, adParams, adsetParams, campaignParams, creativeParams, money, planProblems, planSummary, toMinor, type Plan, type Spend } from './plan';
 import type { AdsVia } from './mcpClient';
-import { TargetError, adsStore, mcpStore, type AdsConnection, type MetaIds, type Tracked } from './store';
+import { TargetError, accountConn, accountsOf, adsStore, mcpStore, type AccountRef, type AdsConnection, type MetaIds, type Tracked } from './store';
 
 export { TargetError } from './store';
 
@@ -78,7 +78,7 @@ export const ensureUploadDir = (bizId: string) => { mkdirSync(uploadDir(bizId), 
 /** Ishga tushgan yoki ishga tushirilayotgan kampaniyalar bor-yo'qligi (kabinetni almashtirish/uzishda) */
 const tracked = (bizId: string) => adsStore.campaigns(bizId).some(x => x.status === 'launching' || x.status === 'active' || x.status === 'paused') || mcpStore.active(bizId).length > 0;
 
-export async function connect(biz: BusinessRow, input: { token: string; adAccountId: string; pageId: string; igActorId?: string | null; expiresAt?: string | null; via?: AdsVia }): Promise<AdsConnection> {
+export async function connect(biz: BusinessRow, input: { token: string; adAccountId: string; pageId: string; igActorId?: string | null; expiresAt?: string | null; via?: AdsVia; accounts?: AccountRef[] }): Promise<AdsConnection> {
   const token = input.token.trim();
   const id = input.adAccountId.trim().replace(/^act_/, '');
   if (!/^\d{5,20}$/.test(id)) throw new TargetError("Reklama kabineti ID'si raqamlardan iborat bo'lishi kerak (act_ siz ham bo'ladi)");
@@ -88,6 +88,10 @@ export async function connect(biz: BusinessRow, input: { token: string; adAccoun
   // Kuzatuvdagi kampaniyalar eski kabinetda: boshqa kabinetga o'tsa, ularni to'xtatib ham, kuzatib ham bo'lmay qoladi (token yangilash — mumkin)
   const prev = adsStore.connection(biz.id);
   if (prev && prev.adAccountId !== id && tracked(biz.id)) throw new TargetError("Avval eski kabinetdagi kampaniyalarni tugating — keyin boshqa kabinetga o'ting");
+  // Kuzatuvdagi kampaniyasi bor har bir kabinet yangi ulanishda ham qolsin: aks holda u limit nazoratidan chiqib ketadi
+  const kept = new Set([id, ...(input.via === 'claudeai' ? (input.accounts ?? []).map(a => a.id) : [])]);
+  const orphan = prev ? [...new Set(mcpStore.active(biz.id).map(t => t.accountId ?? prev.adAccountId))].filter(a => !kept.has(a)) : [];
+  if (orphan.length) throw new TargetError(`Avval act_${orphan.join(', act_')} kabinetidagi kuzatuvdagi kampaniyalarni tugating — aks holda ular limit nazoratidan chiqib qoladi`);
   const via: AdsVia = input.via === 'pipeboard' || input.via === 'claudeai' ? input.via : 'meta';
   const api = apiOf({ token, adAccountId: id, via });
   if (via === 'claudeai' && token) throw new TargetError("claude.ai ulagichi orqali ulashda token kerak emas");
@@ -99,7 +103,10 @@ export async function connect(biz: BusinessRow, input: { token: string; adAccoun
   const c: AdsConnection = {
     token, adAccountId: id, accountName: acc.name ?? '', currency, timezone: acc.timezone_name ?? '',
     pageId: input.pageId.trim(), pageName, igActorId: ig, expiresAt: input.expiresAt ?? null, via,
+    // Qolgan kabinetlar (faqat claude.ai ulagichida): asosiysi ro'yxatda takrorlanmaydi
+    ...(via === 'claudeai' && input.accounts?.length ? { accounts: input.accounts.filter(x => x.id !== id) } : {}),
   };
+  if (prev && prev.adAccountId !== id) adsStore.rehomeLimits(biz.id, prev.adAccountId, id);
   adsStore.saveConnection(biz.id, c);
   return c;
 }
@@ -148,8 +155,10 @@ export function trackedCommit(t: Pick<Tracked, 'daily' | 'lifetime' | 'endsAt'>,
 export async function spendNow(biz: BusinessRow, c: AdsConnection, except?: string, exceptTracked: readonly string[] = []): Promise<Spend> {
   const api = apiOf(c);
   const [today, month] = await Promise.all([api.spend(`act_${c.adAccountId}`, 'today'), api.spend(`act_${c.adAccountId}`, 'this_month')]).catch(wrap);
-  const running = adsStore.campaigns(biz.id).filter(x => (x.status === 'active' || x.status === 'launching') && x.id !== except);
-  const tracked = mcpStore.active(biz.id).filter(t => !exceptTracked.includes(t.campaignId));
+  // Bir nechta kabinet: har birida faqat o'zining kampaniyalari (reja yo'li kampaniyalari — asosiy kabinetda)
+  const primary = adsStore.connection(biz.id)?.adAccountId ?? c.adAccountId;
+  const running = c.adAccountId !== primary ? [] : adsStore.campaigns(biz.id).filter(x => (x.status === 'active' || x.status === 'launching') && x.id !== except);
+  const tracked = mcpStore.active(biz.id).filter(t => (t.accountId ?? primary) === c.adAccountId && !exceptTracked.includes(t.campaignId));
   return {
     today, month,
     committed: running.reduce((n, x) => n + remaining(x), 0) + tracked.reduce((n, t) => n + trackedCommit(t), 0),
@@ -392,8 +401,17 @@ const lastWatch = new Map<string, number>();
 
 /** MCP orqali yoqilgan kampaniyani to'xtatish (limit, egasi tugmasi) */
 export async function pauseTracked(biz: BusinessRow, campaignId: string, why: string): Promise<void> {
-  await apiOf(need(biz)).pause(campaignId).catch(wrap);
+  await apiOf(trackedConn(biz, mcpStore.tracked(biz.id, campaignId))).pause(campaignId).catch(wrap);
   mcpStore.stop(biz.id, campaignId, 'paused', why);
+}
+
+/**
+ * Kuzatuvdagi kampaniya kabinetining ulanishi (to'xtatish uchun). Kabinet ro'yxatdan chiqib ketgan bo'lsa ham to'xtatishga urinadi —
+ * o'sha kabinet raqami bilan (to'xtatish pul sarflamaydi; bajarilmasa — xato, egasi ogohlantiriladi)
+ */
+function trackedConn(biz: BusinessRow, t: Pick<Tracked, 'accountId'> | undefined): AdsConnection {
+  const c = need(biz);
+  return accountConn(c, t?.accountId) ?? { ...c, adAccountId: String(t?.accountId), accountName: '', currency: '' };
 }
 
 
@@ -404,9 +422,11 @@ const ENDED_GRACE_MS = DAY_MS;
  * MCP kampaniyalari: byudjet va muddat Meta'dan qayta o'qiladi (Ads Manager'da yoki tahrirda o'zgargan bo'lishi mumkin); Meta'da
  * to'xtatilgani va muddati bir kundan ko'proq oldin tugagani kuzatuvdan chiqadi; bitta kampaniya sarfi limitga yetsa — to'xtatiladi
  */
-async function refreshTracked(biz: BusinessRow, c: AdsConnection, now: Date): Promise<void> {
-  const per = adsStore.limits(biz.id).perCampaign, api = apiOf(c);
+async function refreshTracked(biz: BusinessRow, base: AdsConnection, now: Date): Promise<void> {
   for (const t of mcpStore.active(biz.id)) {
+    const c = accountConn(base, t.accountId);
+    if (!c) continue; // kabinet ro'yxatda yo'q — watch egasini ogohlantiradi
+    const per = adsStore.limitsFor(biz.id, c.adAccountId).perCampaign, api = apiOf(c);
     const r = await api.status(t.campaignId).catch(() => null);
     if (r === null) continue;
     const st = r.toUpperCase();
@@ -447,15 +467,35 @@ export async function watch(biz: BusinessRow, now = new Date()): Promise<void> {
     if (camp.endsAt && Date.parse(camp.endsAt) <= now.getTime()) adsStore.move(biz.id, camp.id, ['active'], 'finished', { stopReason: 'Muddati tugadi' });
   }
   await refreshTracked(biz, c, now);
-  const l = adsStore.limits(biz.id);
-  const s = await spendNow(biz, c).catch(() => null);
-  if (!s) {
-    const n = (misses.get(biz.id) ?? 0) + 1;
-    misses.set(biz.id, n);
-    if (n >= MISS_ALERT) await warnOnce(biz, 'blind', "⚠️ <b>Targetolog</b>: Meta'dan sarf ma'lumoti bir necha marta olinmadi — limit nazorati hozir ishlamayapti. Token va internetni tekshiring yoki kampaniyalarni to'xtating.", now);
+  // Har kabinet o'z limiti bilan: asosiysi (reja kampaniyalari ham) va kuzatuvdagi kampaniyasi bor har biri
+  const accounts = new Set<string>(live.length ? [c.adAccountId] : []);
+  for (const t of mcpStore.active(biz.id)) accounts.add(t.accountId ?? c.adAccountId);
+  for (const acc of accounts) await watchAccount(biz, c, acc, now);
+}
+
+/** Bitta kabinet: sarf limitga yetsa yoki limit olib tashlansa — shu kabinetdagi Palantir kampaniyalari to'xtatiladi */
+async function watchAccount(biz: BusinessRow, base: AdsConnection, acc: string, now: Date): Promise<void> {
+  const c = accountConn(base, acc);
+  const where = accountsOf(base).length > 1 ? ` (kabinet «${c?.accountName || `act_${acc}`}»)` : '';
+  if (!c) {
+    // Kabinet ulanganlar ichida yo'q — sarf va limitni tekshirib bo'lmaydi: ehtiyot uchun to'xtatiladi
+    const stopped: string[] = [], stuck: string[] = [];
+    for (const t of mcpStore.active(biz.id).filter(x => x.accountId === acc)) {
+      try { await pauseTracked(biz, t.campaignId, 'Kabinet ulanganlar ichida yo\'q'); stopped.push(t.name); } catch { stuck.push(t.name); }
+    }
+    await warnOnce(biz, `gone:${acc}`, `⚠️ <b>Targetolog</b>: act_${esc(acc)} kabinetidagi kampaniyalar kuzatuvda edi, lekin kabinet endi ulanganlar ichida yo'q — limitni tekshirib bo'lmaydi.${stopped.length ? ` Ehtiyot uchun to'xtatildi: ${esc(stopped.join(', '))}.` : ''}${stuck.length ? ` To'xtatib bo'lmadi: ${esc(stuck.join(', '))} — darhol Ads Manager'da to'xtating!` : ''}`, now);
     return;
   }
-  misses.delete(biz.id);
+  const l = adsStore.limitsFor(biz.id, acc);
+  const key = `${biz.id}:${acc}`;
+  const s = await spendNow(biz, c).catch(() => null);
+  if (!s) {
+    const n = (misses.get(key) ?? 0) + 1;
+    misses.set(key, n);
+    if (n >= MISS_ALERT) await warnOnce(biz, `blind:${acc}`, `⚠️ <b>Targetolog</b>${esc(where)}: Meta'dan sarf ma'lumoti bir necha marta olinmadi — limit nazorati hozir ishlamayapti. Token va internetni tekshiring yoki kampaniyalarni to'xtating.`, now);
+    return;
+  }
+  misses.delete(key);
   const cur = c.currency;
   // Limit olib tashlangan (0) — «hech narsa ishlamasin» qoidasi ishlayotganlarga ham
   const over = !(l.daily > 0 && l.monthly > 0) ? 'limitlar olib tashlandi'
@@ -463,14 +503,16 @@ export async function watch(biz: BusinessRow, now = new Date()): Promise<void> {
       : s.month >= l.monthly ? `bu oy ${money(s.month, cur)} — oylik limit ${money(l.monthly, cur)}` : null;
   if (!over) return;
   const stopped: string[] = [], stuck: string[] = [];
-  for (const camp of adsStore.live(biz.id).filter(x => x.status === 'active')) {
-    try { await pause(biz, camp.id, `Limit: ${over}`); stopped.push(camp.plan.name); } catch (e) { stuck.push(camp.plan.name); console.error("[targetolog] limitda to'xtatilmadi:", (e as Error).message); }
+  if (acc === base.adAccountId) {
+    for (const camp of adsStore.live(biz.id).filter(x => x.status === 'active')) {
+      try { await pause(biz, camp.id, `Limit: ${over}`); stopped.push(camp.plan.name); } catch (e) { stuck.push(camp.plan.name); console.error("[targetolog] limitda to'xtatilmadi:", (e as Error).message); }
+    }
   }
-  for (const t of mcpStore.active(biz.id)) {
+  for (const t of mcpStore.active(biz.id).filter(x => (x.accountId ?? base.adAccountId) === acc)) {
     try { await pauseTracked(biz, t.campaignId, `Limit: ${over}`); stopped.push(t.name); } catch (e) { stuck.push(t.name); console.error("[targetolog] limitda to'xtatilmadi (MCP):", (e as Error).message); }
   }
-  if (stopped.length) await warnOnce(biz, 'limit', `⛔️ <b>Targetolog</b>: limitga yetildi (${esc(over)}). To'xtatildi: ${esc(stopped.join(', '))}. Davom ettirish — panelda.`, now);
-  if (stuck.length) await warnOnce(biz, 'stuck', `🚨 <b>Targetolog</b>: limitga yetildi (${esc(over)}), lekin to'xtatib bo'lmadi: ${esc(stuck.join(', '))}. Darhol Ads Manager'da to'xtating!`, now);
+  if (stopped.length) await warnOnce(biz, `limit:${acc}`, `⛔️ <b>Targetolog</b>${esc(where)}: limitga yetildi (${esc(over)}). To'xtatildi: ${esc(stopped.join(', '))}. Davom ettirish — panelda.`, now);
+  if (stuck.length) await warnOnce(biz, `stuck:${acc}`, `🚨 <b>Targetolog</b>${esc(where)}: limitga yetildi (${esc(over)}), lekin to'xtatib bo'lmadi: ${esc(stuck.join(', '))}. Darhol Ads Manager'da to'xtating!`, now);
 }
 
 /** Hamma bizneslar: jadval chaqiradi (bot ulanmagan bo'lsa ham) */

@@ -220,6 +220,7 @@ function claudeaiApi(c: Conn): AdsApi {
   const cur = c.currency ?? 'USD';
   const look = () => callMeta('report_measure_or_look_up');
   const base = (level: string, fields: string[], extra: Record<string, unknown> = {}) => ({ ad_account_id: c.adAccountId, level, fields, ...extra, ...look() });
+  const ownAccount = (r: MetaRow) => r.account_id === undefined || r.account_id === null || String(r.account_id).replace(/^act_/, '') === c.adAccountId;
   const rows = async (level: string, fields: string[], extra: Record<string, unknown> = {}): Promise<MetaRow[]> => {
     try {
       return metaRows(await caiOne('ads_get_ad_entities', base(level, fields, extra)));
@@ -231,14 +232,15 @@ function claudeaiApi(c: Conn): AdsApi {
   const api: AdsApi = {
     via: 'claudeai',
     async campaign(id) {
-      const r = byId(await rows('campaign', ['id', 'name', 'objective', 'daily_budget', 'lifetime_budget', 'stop_time', 'effective_status'], { object_ids: [id] }).catch(() => []), id);
-      if (!r) return null;
+      const r = byId(await rows('campaign', ['id', 'account_id', 'name', 'objective', 'daily_budget', 'lifetime_budget', 'stop_time', 'effective_status'], { object_ids: [id] }).catch(() => []), id);
+      // Boshqa kabinetning obyekti — «topilmadi» (Meta o'zi ham chiqarib tashlaydi, 2026-11-25 tekshirilgan; bu — qo'shimcha himoya)
+      if (!r || !ownAccount(r)) return null;
       return { name: str(r.name), objective: str(r.objective) ?? 'UNKNOWN', daily_budget: minorOf(r.daily_budget, cur), lifetime_budget: minorOf(r.lifetime_budget, cur), stop_time: str(r.stop_time) };
     },
     async parentCampaign(id) {
       for (const level of ['adset', 'ad']) {
-        const r = byId(await rows(level, ['id', 'campaign_id'], { object_ids: [id] }).catch(() => []), id);
-        if (r?.campaign_id) return String(r.campaign_id);
+        const r = byId(await rows(level, ['id', 'account_id', 'campaign_id'], { object_ids: [id] }).catch(() => []), id);
+        if (r?.campaign_id && ownAccount(r)) return String(r.campaign_id);
       }
       return null;
     },

@@ -4,7 +4,7 @@
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { ImagePlus, Loader2, Pause, Play, Rocket, Sparkles, X } from 'lucide-react';
-import type { AdCampaign, AdPlan, AdsView } from '../../types';
+import type { AdCampaign, AdPlan, AdsAccountView, AdsView } from '../../types';
 import { api } from '../../data/api';
 import type { Notify } from '../../components/Artifacts';
 import { HUE, Panel, Quiet } from '../../components/agent';
@@ -383,6 +383,16 @@ export function AdsCabinet({ view, setView, notify }: { view: AdsView | null; se
           </div>
         )}
       </Panel>
+      {a && a.accounts.length > 1 ? (
+        <Panel title={`Kabinetlar va limitlar (${a.accounts.length})`}>
+          <div className="space-y-3">
+            <p className="text-[13.5px] leading-relaxed text-[#a3a9b5]">Hamma kabinet ulangan: Targetolog har birini o‘qiydi, tahlil qiladi, pauzada kampaniya quradi va to‘xtatadi. Telegram’da kabinet nomini ayting («Xatna’da …»). Pul sarflaydigan amal (yoqish, byudjet) faqat limiti qo‘yilgan kabinetda va baribir sizning tugmangiz bilan bajariladi. Limit — kabinetning o‘z valyutasida; 0 — o‘rnatilmagan.</p>
+            <div className="divide-y divide-white/[0.06]">
+              {a.accounts.map(x => <AccountLimits key={x.id} account={x} busy={busy} run={run} />)}
+            </div>
+          </div>
+        </Panel>
+      ) : (
       <Panel title="Qat'iy limitlar">
         <div className="space-y-3">
           <p className="text-[13.5px] leading-relaxed text-[#a3a9b5]">Byudjetni har topshiriqda o'zingiz aytasiz; bu limitlar ustidan qat'iy chegara. Oshadigan reja ishga tushmaydi, ishlayotgan reklamalar esa kunlik yoki oylik limitga yetganda (har 10 daqiqada tekshiriladi) o'zi to'xtatiladi. Meta sarfni biroz kechikib ko'rsatgani uchun kunlik limit ozgina oshishi mumkin; har kampaniyaning umumiy byudjetidan esa Meta o'zi chiqmaydi. 0 — o'rnatilmagan: hech narsa ishga tushmaydi, ishlayotganlar to'xtatiladi.</p>
@@ -397,6 +407,33 @@ export function AdsCabinet({ view, setView, notify }: { view: AdsView | null; se
           {view.spend && <p className="text-[13px] tabular-nums text-[#8a909c]">Hozir: bugun {view.spend.today} {cur} · shu oy {view.spend.month} {cur} · ishlayotganlarga band {Math.round(view.spend.committed * 100) / 100} {cur} (butun kabinet bo'yicha)</p>}
         </div>
       </Panel>
+      )}
+    </div>
+  );
+}
+
+type Limits = AdsView['limits'];
+const LIMIT_FIELDS = [['perCampaign', 'Bir kampaniya'], ['daily', 'Kuniga'], ['monthly', 'Oyiga']] as const;
+
+/** Bitta kabinet qatori: nomi, valyutasi va o'z limitlari */
+function AccountLimits({ account, busy, run }: { account: AdsAccountView; busy: string | null; run: ReturnType<typeof useRun>[1] }) {
+  const [draft, setDraft] = useState<Limits | null>(null);
+  const l = draft ?? account.limits;
+  const set = l.perCampaign > 0 && l.daily > 0 && l.monthly > 0;
+  const changed = draft && JSON.stringify(draft) !== JSON.stringify(account.limits);
+  const key = `limits:${account.id}`;
+  return (
+    <div className="flex flex-wrap items-end gap-4 py-3 text-[13.5px] text-[#c9cbd2]">
+      <div className="min-w-[180px] flex-1">
+        <p className="font-semibold text-[#e4e3de]">{account.name || `act_${account.id}`}{account.main && <span className="ml-2 text-[12px] font-normal text-[#8a909c]">asosiy</span>}</p>
+        <p className="text-[12.5px] text-[#8a909c]">act_{account.id} · {account.currency || '?'} · {!account.supported ? 'valyuta qo‘llanmaydi — faqat o‘qish va to‘xtatish' : set ? '✅ limit bor' : 'limit yo‘q — pul sarflanmaydi'}</p>
+      </div>
+      {account.supported && LIMIT_FIELDS.map(([k, label]) => (
+        <label key={k} className="flex flex-col gap-1">{label}, {account.currency}<input type="number" min={0} step="1" value={l[k]} onChange={e => setDraft({ ...l, [k]: Number(e.target.value) || 0 })} className={small} /></label>
+      ))}
+      {changed && (
+        <button type="button" disabled={!!busy} onClick={() => void run(key, () => api.adsLimits(draft, account.id), 'Limitlar saqlandi').then(ok => { if (ok) setDraft(null); })} className={`${button} text-[#07080b]`} style={{ background: ACCENT }}>{busy === key && spin} Saqlash</button>
+      )}
     </div>
   );
 }

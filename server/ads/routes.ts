@@ -14,9 +14,9 @@ import { cancel, card, connect, disconnect, ensureUploadDir, imagePath, launch, 
 import { adsHubUrl, connectClaudeAi, connectPicked, connectPipeboard, dropHubPending, hubPending } from './hubConnect';
 import { mcpReady } from './mcp';
 import { env } from '../env';
-import { PlanSchema, planSummary, type Spend } from './plan';
+import { CURRENCIES, PlanSchema, planSummary, type Spend } from './plan';
 import { availableImages, planFromTask } from './planner';
-import { TargetError, adsStore } from './store';
+import { TargetError, accountsOf, adsStore } from './store';
 
 type Handler = (req: Request, res: Response) => unknown;
 interface Deps {
@@ -60,7 +60,8 @@ export async function adsView(biz: BusinessRow): Promise<AdsView> {
     summary: planSummary(x.plan, x.currency),
   })));
   return {
-    account: c ? { adAccountId: c.adAccountId, accountName: c.accountName, pageId: c.pageId, pageName: c.pageName, igActorId: c.igActorId, currency: c.currency, tokenSet: !!c.token, mcp: await mcpReady(biz.id, c).catch(() => false), expiresAt: c.expiresAt ?? null, via: c.via ?? 'meta' } : null,
+    account: c ? { adAccountId: c.adAccountId, accountName: c.accountName, pageId: c.pageId, pageName: c.pageName, igActorId: c.igActorId, currency: c.currency, tokenSet: !!c.token, mcp: await mcpReady(biz.id, c).catch(() => false), expiresAt: c.expiresAt ?? null, via: c.via ?? 'meta',
+      accounts: accountsOf(c).map((x, i) => ({ ...x, main: i === 0, supported: CURRENCIES.has(x.currency), limits: adsStore.limitsFor(biz.id, x.id) })) } : null,
     hub: !!env.hub, pending: hubPending(biz.id),
     limits: adsStore.limits(biz.id), spend, campaigns, images: availableImages(biz.id),
   };
@@ -106,10 +107,16 @@ export function mountAds(app: Express, { asBiz, asOwner, bad }: Deps): void {
   }));
 
   app.put('/api/ads/limits', asOwner((req, res, biz) => {
-    const p = z.object({ perCampaign: Money, daily: Money, monthly: Money }).safeParse(req.body);
+    const p = z.object({ perCampaign: Money, daily: Money, monthly: Money, accountId: z.string().trim().regex(/^\d{5,20}$/).optional() }).safeParse(req.body);
     if (!p.success) return bad(res, p.error);
-    if (p.data.daily > p.data.monthly && p.data.monthly > 0) return res.status(400).json({ error: "Kunlik limit oylikdan katta bo'lmasin" });
-    adsStore.saveLimits(biz.id, p.data);
+    const { accountId, ...l } = p.data;
+    if (l.daily > l.monthly && l.monthly > 0) return res.status(400).json({ error: "Kunlik limit oylikdan katta bo'lmasin" });
+    // Bir nechta kabinet: limit — faqat ulangan kabinetga; valyutasi tekshirilmaydigan kabinetga limit qo'yilmaydi (pul baribir yoqilmaydi)
+    const c = adsStore.connection(biz.id);
+    const acc = accountId && c ? accountsOf(c).find(x => x.id === accountId) : undefined;
+    if (accountId && !acc) return res.status(404).json({ error: 'Bu kabinet ulanmagan' });
+    if (acc && !CURRENCIES.has(acc.currency) && (l.daily > 0 || l.monthly > 0 || l.perCampaign > 0)) return res.status(409).json({ error: `Kabinet valyutasi ${acc.currency || "noma'lum"} — hozircha limit qo'yib bo'lmaydi (faqat ${[...CURRENCIES].join(', ')})` });
+    if (acc) adsStore.saveLimitsFor(biz.id, acc.id, l); else adsStore.saveLimits(biz.id, l);
     return reply(res, biz);
   }));
 

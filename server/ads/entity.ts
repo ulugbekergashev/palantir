@@ -7,7 +7,7 @@ import { apiOf } from './backend';
 import { fromMinor } from './plan';
 import type { AdsConnection, Tracked } from './store';
 
-export type Entity = Omit<Tracked, 'status' | 'stopReason'>;
+export type Entity = Omit<Tracked, 'status' | 'stopReason' | 'accountId'>;
 
 /** Bir martada shuncha obyekt: ko'prog'i tasdiqlanmaydi (kartada hammasi ko'rinmaydi) */
 export const MAX_ENTITIES = 10;

@@ -28,7 +28,16 @@ CREATE TABLE IF NOT EXISTS ads_tracked (
   business_id TEXT NOT NULL, campaign_id TEXT NOT NULL, name TEXT NOT NULL, daily REAL, lifetime REAL, ends_at TEXT, status TEXT NOT NULL,
   stop_reason TEXT, approved_at TEXT NOT NULL, PRIMARY KEY (business_id, campaign_id)
 );
+-- Bir nechta kabinet (claude.ai ulagichi — egasi agentlik kabi mijozlar kabinetlarini boshqaradi): har kabinetning o'z limiti
+CREATE TABLE IF NOT EXISTS ads_account_limits (
+  business_id TEXT NOT NULL, account_id TEXT NOT NULL, per_campaign REAL NOT NULL DEFAULT 0, daily REAL NOT NULL DEFAULT 0,
+  monthly REAL NOT NULL DEFAULT 0, PRIMARY KEY (business_id, account_id)
+);
 `);
+// Kuzatuvdagi kampaniya qaysi kabinetda (bo'sh — asosiy kabinet: bir nechta kabinetdan oldingi yozuvlar)
+if (!sql.many("PRAGMA table_info('ads_tracked')", r => String(r.name)).includes('account_id')) sql.exec('ALTER TABLE ads_tracked ADD COLUMN account_id TEXT');
+// Asosiy kabinet limiti qaysi kabinet uchun yozilgani (bo'sh — eski yozuv: hozirgi asosiysiniki)
+if (!sql.many("PRAGMA table_info('ads_limits')", r => String(r.name)).includes('account_id')) sql.exec('ALTER TABLE ads_limits ADD COLUMN account_id TEXT');
 // Server yaratish paytida to'xtagan: Meta'da qisman yaratilgan bo'lishi mumkin (pauzada — pul ketmaydi), egasi kabinetda ko'radi
 sql.run("UPDATE ads_campaigns SET status = 'failed', error = 'Yaratilayotganda server to''xtadi — Meta kabinetida pauzadagi qoralama qolgan bo''lishi mumkin' WHERE status = 'launching'");
 // Bajarilayotganda server to'xtagan: Meta'da bajarilgan-bajarilmagani noma'lum — egasi Ads Manager'da ko'radi
@@ -44,7 +53,36 @@ export interface MetaIds { campaignId?: string; adsetId?: string; creativeIds?: 
  * via — kabinetga yo'l: 'meta' (token — Facebook tokeni, Graph va Meta MCP), 'pipeboard' (token — Pipeboard tokeni, faqat ularning MCP'si)
  * yoki 'claudeai' (token yo'q — egasining claude.ai'dagi Meta Ads ulagichi, ads/claudeai.ts)
  */
-export interface AdsConnection extends AdsAccount { token: string; accountName: string; pageName: string; timezone: string; expiresAt?: string | null; via?: AdsVia }
+export interface AdsConnection extends AdsAccount { token: string; accountName: string; pageName: string; timezone: string; expiresAt?: string | null; via?: AdsVia; accounts?: AccountRef[] }
+
+/** Ulangan kabinetlardan biri (claude.ai ulagichida — hammasi; boshqa yo'llarda — faqat asosiysi) */
+export interface AccountRef { id: string; name: string; currency: string }
+const ACCOUNT_RE = /^\d{5,20}$/;
+const readAccounts = (raw: string | undefined): AccountRef[] => {
+  try {
+    const v = JSON.parse(raw ?? '[]') as unknown;
+    if (!Array.isArray(v)) throw new Error('ro\'yxat emas');
+    return v.filter((a): a is AccountRef => !!a && typeof a === 'object')
+      .map(a => ({ id: String(a.id ?? '').replace(/^act_/, ''), name: String(a.name ?? ''), currency: String(a.currency ?? '').toUpperCase() }))
+      .filter(a => ACCOUNT_RE.test(a.id));
+  } catch (e) {
+    // Kuzatuv shu ro'yxatga tayanadi: jim yo'qolmasin
+    console.error("[targetolog] kabinetlar ro'yxati o'qilmadi:", (e as Error).message);
+    return [];
+  }
+};
+
+/** Ulangan hamma kabinetlar: asosiysi birinchi */
+export const accountsOf = (c: AdsConnection): AccountRef[] =>
+  [{ id: c.adAccountId, name: c.accountName, currency: c.currency }, ...(c.accounts ?? []).filter(a => a.id !== c.adAccountId)];
+
+/** Shu kabinet uchun ulanish (Meta'ga so'rovlar, sarf, to'xtatish — o'sha kabinetda); ulanganlar ichida bo'lmasa — null */
+export function accountConn(c: AdsConnection, accountId: string | null | undefined): AdsConnection | null {
+  const id = String(accountId ?? c.adAccountId).replace(/^act_/, '');
+  if (id === c.adAccountId) return c;
+  const a = (c.accounts ?? []).find(x => x.id === id);
+  return a ? { ...c, adAccountId: a.id, accountName: a.name, currency: a.currency } : null;
+}
 
 const PAGE = 50;
 
@@ -64,21 +102,60 @@ export const adsStore = {
       token: open(c.secret), adAccountId: c.account.id, accountName: c.account.name ?? '', currency: c.account.currency ?? 'USD',
       pageId: c.meta.pageId ?? '', pageName: c.meta.pageName ?? '', igActorId: c.meta.igActorId || null, timezone: c.meta.timezone ?? '',
       expiresAt: c.meta.expiresAt || null, via: c.meta.via === 'pipeboard' || c.meta.via === 'claudeai' ? c.meta.via : 'meta',
+      ...(c.meta.via === 'claudeai' && c.meta.accounts ? { accounts: readAccounts(c.meta.accounts) } : {}),
     };
   },
   saveConnection(bizId: string, c: AdsConnection): void {
     connections.save(bizId, 'meta_ads', seal(c.token), { id: c.adAccountId, name: c.accountName, currency: c.currency },
-      { pageId: c.pageId, pageName: c.pageName, igActorId: c.igActorId ?? '', timezone: c.timezone, ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}), ...(c.via === 'pipeboard' || c.via === 'claudeai' ? { via: c.via } : {}) });
+      { pageId: c.pageId, pageName: c.pageName, igActorId: c.igActorId ?? '', timezone: c.timezone, ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}), ...(c.via === 'pipeboard' || c.via === 'claudeai' ? { via: c.via } : {}),
+        ...(c.via === 'claudeai' && c.accounts?.length ? { accounts: JSON.stringify(c.accounts.map(a => ({ id: a.id, name: a.name.slice(0, 120), currency: a.currency }))) } : {}) });
   },
   removeConnection: (bizId: string) => sql.run("DELETE FROM connections WHERE business_id = ? AND kind = 'meta_ads'", bizId),
 
-  limits: (bizId: string): AdsLimits =>
-    sql.one('SELECT * FROM ads_limits WHERE business_id = ?', r => ({ perCampaign: Number(r.per_campaign), daily: Number(r.daily), monthly: Number(r.monthly) }), bizId)
-    ?? { perCampaign: 0, daily: 0, monthly: 0 },
+  /** Asosiy kabinet limiti. Boshqa kabinet uchun yozilgan bo'lsa (asosiysi almashgan) — nol: limit boshqa valyutaga o'tib ketmasin */
+  limits(bizId: string): AdsLimits {
+    const row = sql.one('SELECT * FROM ads_limits WHERE business_id = ?', r => ({ l: { perCampaign: Number(r.per_campaign), daily: Number(r.daily), monthly: Number(r.monthly) }, acc: sql.str(r.account_id) }), bizId);
+    if (!row) return { perCampaign: 0, daily: 0, monthly: 0 };
+    const primary = connections.get(bizId, 'meta_ads')?.account.id;
+    return row.acc && primary && row.acc !== primary ? { perCampaign: 0, daily: 0, monthly: 0 } : row.l;
+  },
   saveLimits: (bizId: string, l: AdsLimits) =>
-    sql.run(`INSERT INTO ads_limits (business_id, per_campaign, daily, monthly) VALUES (?, ?, ?, ?)
-      ON CONFLICT (business_id) DO UPDATE SET per_campaign = excluded.per_campaign, daily = excluded.daily, monthly = excluded.monthly`,
-      bizId, l.perCampaign, l.daily, l.monthly),
+    sql.run(`INSERT INTO ads_limits (business_id, per_campaign, daily, monthly, account_id) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (business_id) DO UPDATE SET per_campaign = excluded.per_campaign, daily = excluded.daily, monthly = excluded.monthly, account_id = excluded.account_id`,
+      bizId, l.perCampaign, l.daily, l.monthly, connections.get(bizId, 'meta_ads')?.account.id ?? null),
+  /**
+   * Asosiy kabinet almashdi (eski → yangi): eski asosiysining limiti uning o'z qatoriga ko'chadi, yangisining o'z qatori (bo'lsa)
+   * asosiy limitga o'tadi, bo'lmasa — nol. Limit hech qachon boshqa kabinetga (boshqa valyutaga) o'tmaydi
+   */
+  rehomeLimits(bizId: string, oldId: string, newId: string): void {
+    const zero = { perCampaign: 0, daily: 0, monthly: 0 };
+    const old = adsStore.limits(bizId);
+    const own = sql.one('SELECT * FROM ads_account_limits WHERE business_id = ? AND account_id = ?', r => ({ perCampaign: Number(r.per_campaign), daily: Number(r.daily), monthly: Number(r.monthly) }), bizId, newId) ?? zero;
+    sql.run(`INSERT INTO ads_account_limits (business_id, account_id, per_campaign, daily, monthly) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (business_id, account_id) DO UPDATE SET per_campaign = excluded.per_campaign, daily = excluded.daily, monthly = excluded.monthly`,
+      bizId, oldId, old.perCampaign, old.daily, old.monthly);
+    sql.run('DELETE FROM ads_account_limits WHERE business_id = ? AND account_id = ?', bizId, newId);
+    sql.run(`INSERT INTO ads_limits (business_id, per_campaign, daily, monthly, account_id) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (business_id) DO UPDATE SET per_campaign = excluded.per_campaign, daily = excluded.daily, monthly = excluded.monthly, account_id = excluded.account_id`,
+      bizId, own.perCampaign, own.daily, own.monthly, newId);
+  },
+  /**
+   * Kabinet limiti: asosiy kabinetniki — biznes limiti (ads_limits, bir nechta kabinetdan oldingi); qolganlariniki — o'zining.
+   * O'rnatilmagan — nol (o'sha kabinetda pul sarflaydigan hech narsa yoqilmaydi)
+   */
+  limitsFor(bizId: string, accountId: string): AdsLimits {
+    const c = adsStore.connection(bizId);
+    if (!c || accountId === c.adAccountId) return adsStore.limits(bizId);
+    return sql.one('SELECT * FROM ads_account_limits WHERE business_id = ? AND account_id = ?', r => ({ perCampaign: Number(r.per_campaign), daily: Number(r.daily), monthly: Number(r.monthly) }), bizId, accountId)
+      ?? { perCampaign: 0, daily: 0, monthly: 0 };
+  },
+  saveLimitsFor(bizId: string, accountId: string, l: AdsLimits): void {
+    const c = adsStore.connection(bizId);
+    if (!c || accountId === c.adAccountId) { adsStore.saveLimits(bizId, l); return; }
+    sql.run(`INSERT INTO ads_account_limits (business_id, account_id, per_campaign, daily, monthly) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (business_id, account_id) DO UPDATE SET per_campaign = excluded.per_campaign, daily = excluded.daily, monthly = excluded.monthly`,
+      bizId, accountId, l.perCampaign, l.daily, l.monthly);
+  },
 
   campaigns: (bizId: string) => sql.many(`SELECT * FROM ads_campaigns WHERE business_id = ? AND status <> 'cancelled' ORDER BY created_at DESC LIMIT ${PAGE}`, toCampaign, bizId),
   campaign: (bizId: string, id: string) => sql.one('SELECT * FROM ads_campaigns WHERE business_id = ? AND id = ?', toCampaign, bizId, id),
@@ -110,7 +187,7 @@ export const adsStore = {
 export type McpAction = 'activate' | 'boost' | 'update';
 export interface McpActionRow { id: string; tool: string; action: McpAction; input: unknown; status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'; result: string | null; createdAt: string }
 /** Kuzatuvdagi kampaniya: summalar kabinet valyutasida; daily yoki lifetime — Meta'dan o'qilgan */
-export interface Tracked { campaignId: string; name: string; daily: number | null; lifetime: number | null; endsAt: string | null; status: 'active' | 'paused' | 'finished'; stopReason: string | null }
+export interface Tracked { campaignId: string; name: string; daily: number | null; lifetime: number | null; endsAt: string | null; status: 'active' | 'paused' | 'finished'; stopReason: string | null; accountId: string | null }
 
 const toAction = (r: Row): McpActionRow => ({
   id: String(r.id), tool: String(r.tool), action: String(r.action) as McpAction, input: JSON.parse(String(r.input)) as unknown,
@@ -119,7 +196,7 @@ const toAction = (r: Row): McpActionRow => ({
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 const toTracked = (r: Row): Tracked => ({
   campaignId: String(r.campaign_id), name: String(r.name), daily: num(r.daily), lifetime: num(r.lifetime), endsAt: sql.str(r.ends_at),
-  status: String(r.status) as Tracked['status'], stopReason: sql.str(r.stop_reason),
+  status: String(r.status) as Tracked['status'], stopReason: sql.str(r.stop_reason), accountId: sql.str(r.account_id),
 });
 
 export const mcpStore = {
@@ -135,14 +212,15 @@ export const mcpStore = {
     Number(sql.run('UPDATE ads_mcp_actions SET status = ?, result = COALESCE(?, result), done_at = ? WHERE business_id = ? AND id = ? AND status = ?',
       to, result, sql.nowIso(), bizId, id, from).changes) > 0,
 
-  track(bizId: string, t: Omit<Tracked, 'status' | 'stopReason'>): void {
-    sql.run(`INSERT INTO ads_tracked (business_id, campaign_id, name, daily, lifetime, ends_at, status, approved_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?)
+  /** accountId — kampaniya qaysi kabinetda (null — asosiy) */
+  track(bizId: string, t: Omit<Tracked, 'status' | 'stopReason' | 'accountId'>, accountId: string | null = null): void {
+    sql.run(`INSERT INTO ads_tracked (business_id, campaign_id, name, daily, lifetime, ends_at, status, approved_at, account_id) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)
       ON CONFLICT (business_id, campaign_id) DO UPDATE SET name = excluded.name, daily = excluded.daily, lifetime = excluded.lifetime,
-        ends_at = excluded.ends_at, status = 'active', stop_reason = NULL, approved_at = excluded.approved_at`,
-      bizId, t.campaignId, t.name.slice(0, 200), t.daily, t.lifetime, t.endsAt, sql.nowIso());
+        ends_at = excluded.ends_at, status = 'active', stop_reason = NULL, approved_at = excluded.approved_at, account_id = COALESCE(ads_tracked.account_id, excluded.account_id)`,
+      bizId, t.campaignId, t.name.slice(0, 200), t.daily, t.lifetime, t.endsAt, sql.nowIso(), accountId);
   },
   /** Meta'dan qayta o'qilgan byudjet va muddat (holat va tasdiq vaqti o'zgarmaydi) */
-  refresh: (bizId: string, t: Omit<Tracked, 'status' | 'stopReason'>) =>
+  refresh: (bizId: string, t: Omit<Tracked, 'status' | 'stopReason' | 'accountId'>) =>
     sql.run('UPDATE ads_tracked SET name = ?, daily = ?, lifetime = ?, ends_at = ? WHERE business_id = ? AND campaign_id = ?',
       t.name.slice(0, 200), t.daily, t.lifetime, t.endsAt, bizId, t.campaignId),
   tracked: (bizId: string, campaignId: string) => sql.one('SELECT * FROM ads_tracked WHERE business_id = ? AND campaign_id = ?', toTracked, bizId, campaignId),
