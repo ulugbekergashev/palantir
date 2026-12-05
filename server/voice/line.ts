@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path';
 import { connections, type BusinessRow } from '../db';
 import { env } from '../env';
 import { moduleAllowed } from '../hubAccess';
+import { isAsleep } from '../power';
 import { open, seal } from '../secret';
 
 import { readInstallState, type InstallState } from './phoneInstall';
@@ -157,7 +158,10 @@ export function lineProblemOf(s: LineView['status']): string | null {
 const authOf = (a: Record<string, string>): TrunkAuth => a.auth === 'ip' ? 'ip' : 'password';
 const operatorOf = (a: Record<string, string>): LineOperator => a.operator === 'uztelecom' || a.operator === 'skyline' ? a.operator : 'other';
 
-export const GEMINI_MISSING = "Gemini kaliti kiritilmagan — telefonda AI javob bermaydi, qo'ng'iroqlar administratorga o'tadi. Kalitni o'rnatuvchi kiritadi (ulash ustasi → «Kalitlar»)";
+export const ASLEEP = "kompyuter uyqu rejimiga o'tgan — u uyg'onguncha qo'ng'iroqlar qabul qilinmaydi. "
+  + "Telefon liniyasi turgan kompyuter uxlamasligi kerak: Windows Sozlamalari → Quvvat (Power) → uyqu «Hech qachon» — tokdan ham, batareyadan ham";
+
+export const GEMINI_MISSING ="Gemini kaliti kiritilmagan — telefonda AI javob bermaydi, qo'ng'iroqlar administratorga o'tadi. Kalitni o'rnatuvchi kiritadi (ulash ustasi → «Kalitlar»)";
 
 const ZADARMA_CHECK_MS = Number(process.env.ZADARMA_CHECK_MS) || 3_600_000;
 const zadarmaSeen = new Map<string, { at: number; problem: string | null }>();
@@ -173,8 +177,10 @@ export async function lineChecks(bizId: string, now = Date.now()): Promise<{ key
   // kompyuterda raqam fayllari yo'q (H5) — Asterisk'ka yetkaziladi
   const restored = restoreLineConf(bizId, a);
   if (writePalantirConf() || restored || shippedDue(now)) await applyLine().catch(e => console.error('[telefon] kalit Asterisk\'ka yozilmadi:', (e as Error).message));
-  // Kalitsiz AI ovoz xizmati ham «to'xtagan» ko'rinadi — egasiga asl sababi aytiladi
-  const problem = env.geminiKey ? lineProblemOf(await lineStatus(authOf(a))) : GEMINI_MISSING;
+  // Kalitsiz AI ovoz xizmati ham «to'xtagan» ko'rinadi — egasiga asl sababi aytiladi.
+  // Kompyuter uxlab qolgan bo'lsa — «qayta yoqing» emas, asl sababi: uyqu (WSL to'xtagan, server/power.ts)
+  const found = env.geminiKey ? lineProblemOf(await lineStatus(authOf(a))) : GEMINI_MISSING;
+  const problem = found && found !== GEMINI_MISSING && await isAsleep() ? ASLEEP : found;
   const out = [{ key: 'phone_line', label: 'Telefon liniyasi', problem }];
   const keys = zadarmaKeysOf(bizId);
   if (a.provider === 'zadarma' && keys && a.number) {

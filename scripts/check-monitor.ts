@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 
 const { notifyDue } = await import('../server/monitor');
 const { voiceProblemFrom } = await import('../server/voice/health');
+const { asleepFrom } = await import('../server/power');
 
 let failed = 0;
 function check(name: string, fn: () => void): void {
@@ -33,6 +34,25 @@ check('tunda (23:00 va 03:00) — aytilmaydi', () => {
   assert.equal(notifyDue({ since: since(at(3), 30), notifiedAt: null }, at(3), HOURS), false);
 });
 check('tun bo\'yi davom etgan — ertalab 8:00 da aytiladi', () => assert.equal(notifyDue({ since: since(at(8), 9 * 60), notifiedAt: null }, at(8, 1), HOURS), true));
+
+console.log('\n# Takror: noutbuk uxlab-uyg\'onganda kuniga o\'n marta «uzildi → ishlayapti» bo\'lmasin (2026-12-05)');
+const UYQU = "kompyuter uyqu rejimiga o'tgan";
+const told = (hoursAgo: number, problem = UYQU) => ({ problem, at: new Date(at(14) - hoursAgo * 3_600_000).toISOString() });
+check("xuddi shu muammo 3 soat oldin aytilgan, hozir 15 daqiqadan beri — aytilmaydi", () =>
+  assert.equal(notifyDue({ since: since(at(14), 15), notifiedAt: null, problem: UYQU }, at(14), HOURS, told(3)), false));
+check("xuddi shu muammo qaytib 2 soatdan oshdi — baribir aytiladi (uzoq uzilish yashirinmaydi)", () =>
+  assert.equal(notifyDue({ since: since(at(14), 125), notifiedAt: null, problem: UYQU }, at(14), HOURS, told(5)), true));
+check("boshqa muammo (Asterisk o'chdi) — odatdagidek 5 daqiqadan keyin", () =>
+  assert.equal(notifyDue({ since: since(at(14), 6), notifiedAt: null, problem: 'telefon xizmati javob bermayapti' }, at(14), HOURS, told(1)), true));
+check("oxirgi xabar kechagi (25 soat oldin) — odatdagidek", () =>
+  assert.equal(notifyDue({ since: since(at(14), 6), notifiedAt: null, problem: UYQU }, at(14), HOURS, told(25)), true));
+
+console.log('\n# Uyqu rejimi: Windows jurnalidagi oxirgi Kernel-Power hodisasi');
+const ev = (id: number) => `<Event><System><EventID>${id}</EventID></System></Event>`;
+check('506 (Modern Standby) va 42 (uyqu) — uxlayapti', () => { assert.equal(asleepFrom(ev(506)), true); assert.equal(asleepFrom(ev(42)), true); });
+check('507 va 107 (uyg\'ondi) — uyg\'oq', () => { assert.equal(asleepFrom(ev(507)), false); assert.equal(asleepFrom(ev(107)), false); });
+check('eng yangisi birinchi turadi — o\'shanga qaraladi', () => assert.equal(asleepFrom(ev(507) + ev(506)), false));
+check("hodisa yo'q — noma'lum", () => assert.equal(asleepFrom(''), null));
 
 console.log('\n# Ovozli AI (Gemini Live) salomatligi');
 {

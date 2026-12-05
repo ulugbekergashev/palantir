@@ -22,9 +22,20 @@ sql.exec(`CREATE TABLE IF NOT EXISTS channel_health (
   PRIMARY KEY (business_id, key)
 )`);
 
+// Egasiga oxirgi marta nima aytilgani — muammo tiklanib, holati o'chirilgandan keyin ham eslab qolinadi (takrorni sekinlatish uchun)
+sql.exec(`CREATE TABLE IF NOT EXISTS channel_notice (
+  business_id TEXT NOT NULL, key TEXT NOT NULL, problem TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (business_id, key)
+)`);
+
 const TICK_MS = Number(process.env.MONITOR_MS) || 60_000;
 /** Muammo shuncha davom etsa — egasiga aytiladi */
 const GRACE_MS = Number(process.env.MONITOR_GRACE_MS) || 5 * 60_000;
+/**
+ * Xuddi shu muammo shu vaqt ichida allaqachon aytilgan bo'lsa — qaytgani REPEAT_GRACE davom etsagina yana aytiladi. Noutbuk har uxlaganda
+ * yoki internet uzilib-ulanganda egasi kuniga o'n marta «uzildi → yana ishlayapti» olardi (2026-12-05); uzoq uzilish baribir aytiladi
+ */
+const REPEAT_WINDOW_MS = 24 * 3_600_000;
+const REPEAT_GRACE_MS = 2 * 3_600_000;
 /** IP kameradan shuncha vaqt kadr kelmasa — uzilgan */
 const CAMERA_SILENT_MS = 5 * 60_000;
 const CRM_PROBE_MS = 8_000;
@@ -64,10 +75,16 @@ interface State { key: string; label: string; problem: string; since: string; no
 /**
  * Egasiga aytish vaqti keldimi: muammo kutish vaqtidan (GRACE) uzoq davom etgan, hali aytilmagan va hozir kunduz (REQUEST_HOURS —
  * so'rovlar eslatmasi bilan bir xil). Tunda aytilmaydi (tunda o'chiriladigan kamera har kecha bezovta qilmasin): ertalab ham davom
- * etsa — o'shanda; tun bo'yi tiklangan bo'lsa — umuman aytilmaydi. Panel va Hub tunda ham ko'radi (channel_health)
+ * etsa — o'shanda; tun bo'yi tiklangan bo'lsa — umuman aytilmaydi. Panel va Hub tunda ham ko'radi (channel_health).
+ * last — shu kanal bo'yicha egasiga oxirgi aytilgan muammo: xuddi shu matn REPEAT_WINDOW ichida aytilgan bo'lsa, kutish REPEAT_GRACE ga cho'ziladi
  */
-export const notifyDue = (s: { since: string; notifiedAt: string | null }, now: number, hours: DayHours = env.requestHours): boolean =>
-  !s.notifiedAt && now - Date.parse(s.since) >= GRACE_MS && !isNight(new Date(now), hours);
+export function notifyDue(s: { since: string; notifiedAt: string | null; problem?: string }, now: number, hours: DayHours = env.requestHours,
+  last: { problem: string; at: string } | null = null): boolean {
+  const repeat = !!last && last.problem === s.problem && now - Date.parse(last.at) < REPEAT_WINDOW_MS;
+  return !s.notifiedAt && now - Date.parse(s.since) >= (repeat ? REPEAT_GRACE_MS : GRACE_MS) && !isNight(new Date(now), hours);
+}
+const lastNotice = (bizId: string, key: string) => sql.one('SELECT problem, at FROM channel_notice WHERE business_id = ? AND key = ?',
+  r => ({ problem: String(r.problem), at: String(r.at) }), bizId, key);
 const stateOf = (bizId: string) => sql.many('SELECT * FROM channel_health WHERE business_id = ?',
   (r): State => ({ key: String(r.key), label: String(r.label), problem: String(r.problem), since: String(r.since), notifiedAt: sql.str(r.notified_at) }), bizId);
 
@@ -91,9 +108,15 @@ export async function monitorOnce(now = Date.now()): Promise<void> {
         sql.run('INSERT INTO channel_health (business_id, key, label, problem, since) VALUES (?, ?, ?, ?, ?)', biz.id, c.key, c.label, c.problem, new Date(now).toISOString());
         continue;
       }
-      if (notifyDue(was, now)) {
+      // Holatdagi matn birinchi ko'rilgandagisi; takrorni hozirgi matn bo'yicha solishtiramiz (masalan, «javob bermayapti» → «uyquda»)
+      if (notifyDue({ ...was, problem: c.problem }, now, env.requestHours, lastNotice(biz.id, c.key) ?? null)) {
         const sent = await notifyOwner(biz, `⚠️ <b>${esc(c.label)}</b>: ${esc(c.problem)}\n<i>Panel → Ulanishlar. Tiklanganda yana aytaman.</i>`).catch(() => null);
-        if (sent !== null) sql.run('UPDATE channel_health SET notified_at = ?, problem = ? WHERE business_id = ? AND key = ?', new Date(now).toISOString(), c.problem, biz.id, c.key);
+        if (sent !== null) {
+          const at = new Date(now).toISOString();
+          sql.run('UPDATE channel_health SET notified_at = ?, problem = ? WHERE business_id = ? AND key = ?', at, c.problem, biz.id, c.key);
+          sql.run('INSERT INTO channel_notice (business_id, key, problem, at) VALUES (?, ?, ?, ?) ON CONFLICT (business_id, key) DO UPDATE SET problem = excluded.problem, at = excluded.at',
+            biz.id, c.key, c.problem, at);
+        }
       }
     }
     // Endi tekshirilmaydigan kanallar (uzilgan, kamera o'chirilgan) — holati tashlanadi
