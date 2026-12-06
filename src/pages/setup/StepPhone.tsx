@@ -116,8 +116,9 @@ function LineState({ line }: { line: PhoneLine }) {
 }
 
 export function StepPhone({ line, onLine, notify }: StepProps) {
-  // Ko'pchilik klinika Uztelecom'da; Zadarma yoki SkyLine ulangan bo'lsa — o'sha yorliq
-  const [tab, setTab] = useState<StepTab>(line?.provider === 'zadarma' ? 'zadarma' : line?.trunk?.operator === 'skyline' ? 'skyline' : 'uztelecom');
+  // Asosiy operator — SkyLine (egasi qarori, 2026-12-06: ishonchli, istalgan internetda, chiquvchi qo'ng'iroq ham o'zbek raqamidan);
+  // Uztelecom yoki Zadarma ulangan bo'lsa — o'sha yorliq
+  const [tab, setTab] = useState<StepTab>(line?.provider === 'zadarma' ? 'zadarma' : line?.trunk?.operator === 'uztelecom' ? 'uztelecom' : 'skyline');
   const tabBtn = (id: StepTab, text: string) => (
     <button type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
       className={`min-h-10 rounded-xl px-4 text-sm font-semibold ${tab === id ? 'bg-slate-900 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>{text}</button>
@@ -143,8 +144,8 @@ export function StepPhone({ line, onLine, notify }: StepProps) {
       )}
       {line && <LineState line={line} />}
       <div role="tablist" aria-label="Operator" className="flex flex-wrap gap-2">
+        {tabBtn('skyline', 'SkyLine (tavsiya)')}
         {tabBtn('uztelecom', 'Uztelecom')}
-        {tabBtn('skyline', 'SkyLine')}
         {tabBtn('zadarma', 'Zadarma')}
       </div>
       {tab === 'uztelecom' ? <UztelecomForm line={line} onLine={onLine} notify={notify} />

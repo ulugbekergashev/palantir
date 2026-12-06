@@ -183,15 +183,18 @@ try {
   await page.getByRole('button', { name: 'Davom etish' }).click();
   await shot(page, 'usta-instagram');
   await page.getByRole('button', { name: 'Davom etish' }).click();
-  // T4: Uztelecom — birinchi yorliq (ko'pchilik klinika); login so'ralmaydi
-  ok("T4: telefon qadamida Uztelecom yorlig'i birinchi, softswitch va raqam so'raladi",
-    await page.getByRole('tab', { name: 'Uztelecom' }).getAttribute('aria-selected') === 'true' && await page.getByLabel('Softswitch manzili (server)').isVisible() && !(await page.getByLabel('Login', { exact: true }).count()));
+  // SkyLine — asosiy operator (egasi qarori, 2026-12-06): birinchi va ochiq yorliq; faqat raqam va parol
+  ok("telefon qadamida SkyLine (tavsiya) yorlig'i birinchi va ochiq",
+    await page.getByRole('tab', { name: 'SkyLine (tavsiya)' }).getAttribute('aria-selected') === 'true');
   ok("T4: Gemini kaliti kiritilmagan — «telefonda AI javob bermaydi» ogohlantirishi", await page.getByRole('alert').filter({ hasText: 'Gemini kaliti kiritilmagan' }).isVisible());
-  await page.getByRole('tab', { name: 'SkyLine' }).click();
   ok("SkyLine yorlig'i: faqat raqam va parol — server, port, login va «parolsiz» so'ralmaydi",
     await page.getByLabel('Raqam').isVisible() && await page.getByLabel('Parol').isVisible() && !(await page.getByLabel('Server manzili').count())
       && !(await page.getByLabel('Port').count()) && !(await page.getByLabel('Login', { exact: true }).count()) && !(await page.getByText('Parolsiz —').count()));
   await shot(page, 'usta-skyline');
+  // T4: Uztelecom — login so'ralmaydi (raqamning o'zi)
+  await page.getByRole('tab', { name: 'Uztelecom' }).click();
+  ok("T4: Uztelecom yorlig'ida softswitch va raqam so'raladi, login yo'q",
+    await page.getByLabel('Softswitch manzili (server)').isVisible() && !(await page.getByLabel('Login', { exact: true }).count()));
   await page.getByRole('tab', { name: 'Zadarma' }).click();
   await page.getByLabel('Key').fill(ZADARMA.key);
   await page.getByLabel('Secret').fill(ZADARMA.secret);

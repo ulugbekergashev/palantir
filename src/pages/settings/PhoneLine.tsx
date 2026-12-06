@@ -95,7 +95,8 @@ type LineProps = { line: Line; onLine: (l: Line) => void; notify: Notify };
 function firstTab(line: Line): Provider {
   if (line.provider === 'zadarma') return 'zadarma';
   const op = line.provider === 'manual' ? line.trunk?.operator : undefined;
-  return op === 'other' ? 'manual' : op === 'skyline' ? 'skyline' : 'uztelecom';
+  // Hali ulanmagan — asosiy operator SkyLine (egasi qarori, 2026-12-06)
+  return op === 'other' ? 'manual' : op === 'uztelecom' ? 'uztelecom' : 'skyline';
 }
 
 /**
@@ -111,8 +112,8 @@ function NumberBlock({ line, onLine, notify }: LineProps) {
   return (
     <Block icon={<Phone className="h-[18px] w-[18px]" aria-hidden="true" />} title="Telefon raqami" hint="Mijoz shu raqamga qo'ng'iroq qiladi (yoki klinika telefoni shu raqamga yo'naltiradi) — AI qabulxona javob beradi.">
       <div role="tablist" aria-label="Operator" className="mb-4 flex flex-wrap gap-2">
+        {tabBtn('skyline', 'SkyLine (tavsiya)')}
         {tabBtn('uztelecom', 'Uztelecom')}
-        {tabBtn('skyline', 'SkyLine')}
         {tabBtn('zadarma', 'Zadarma')}
         {tabBtn('manual', 'Boshqa operator (SIP)')}
       </div>

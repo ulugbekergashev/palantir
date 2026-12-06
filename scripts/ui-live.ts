@@ -338,9 +338,11 @@ try {
   await page.getByRole('radio', { name: /Ish vaqtida — administrator/ }).check();
   await page.getByRole('button', { name: 'Saqlash', exact: true }).click();
   await page.getByText(/keyingi qo.ng.iroqdan kuchga kiradi/).first().waitFor({ timeout: 10000 });
-  // T3: Uztelecom — birinchi yorliq; login so'ralmaydi (raqamning o'zi), parolsiz (ajratilgan IP) tanlansa parol maydoni yo'qoladi
-  ok("T3: Uztelecom yorlig'i birinchi ochiladi, «Login» maydoni yo'q",
-    await page.getByRole('tab', { name: 'Uztelecom' }).getAttribute('aria-selected') === 'true' && !(await page.getByLabel('Login', { exact: true }).count()));
+  // Raqam ulanmagan — SkyLine (asosiy operator) ochiq. T3: Uztelecom — login so'ralmaydi (raqamning o'zi), parolsiz (ajratilgan IP)
+  // tanlansa parol maydoni yo'qoladi
+  ok("raqam ulanmagan — SkyLine (tavsiya) yorlig'i ochiq", await page.getByRole('tab', { name: 'SkyLine (tavsiya)' }).getAttribute('aria-selected') === 'true');
+  await page.getByRole('tab', { name: 'Uztelecom' }).click();
+  ok("T3: Uztelecom yorlig'ida «Login» maydoni yo'q", !(await page.getByLabel('Login', { exact: true }).count()));
   await page.getByLabel('Softswitch manzili (server)').fill('10.20.30.40');
   await page.getByLabel('Raqam', { exact: true }).fill('712000000');
   await page.getByRole('checkbox', { name: /Parolsiz/ }).check();
