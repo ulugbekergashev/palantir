@@ -146,6 +146,22 @@ export async function lineStatus(auth: TrunkAuth = 'password'): Promise<LineView
   }
 }
 
+/**
+ * AI chiquvchi qo'ng'iroq (outcalls.ts): shahar raqamidan (trunk «shahar») terish; javob berilsa — [chiquvchi] kontekstida AI'ga
+ * (extensions.conf: kod — topshiriq raqami). dial — 998XXXXXXXXX (SkyLine'da shu ko'rinish; jonli liniyada hali sinalmagan)
+ */
+export async function dialOut(biz: BusinessRow, dial: string, code: string): Promise<void> {
+  if (!/^\d{9,15}$/.test(dial) || !/^\d{6,16}$/.test(code)) throw new Error("raqam yoki topshiriq kodi noto'g'ri");
+  if (!ENABLED) throw new Error('telefon liniyasi faqat klinika kompyuterida (Windows + WSL) ishlaydi');
+  const a = connections.get(biz.id, KIND)?.account;
+  if (!a?.host) throw new Error("shahar raqami ulanmagan — Sozlamalar → Telefon liniyasi");
+  const s = await lineStatus(authOf(a));
+  const problem = lineProblemOf(s);
+  if (problem) throw new Error(problem);
+  const out = await asterisk(`channel originate PJSIP/${dial}@shahar extension ${code}@chiquvchi`);
+  if (/error|unable|no such|failed/i.test(out)) throw new Error(out.trim().slice(0, 160));
+}
+
 /** Liniya holatidan egasiga aytiladigan muammo (raqam kiritilgan bo'lsa); hammasi joyida — null */
 export function lineProblemOf(s: LineView['status']): string | null {
   if (!s.asterisk) return "telefon xizmati (Asterisk) javob bermayapti — mijozlar qo'ng'iroqlari qabul qilinmayapti. Kompyuterni qayta yoqing";

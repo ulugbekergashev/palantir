@@ -7,17 +7,22 @@ Kim qo'ng'iroq qilganini Asterisk aytadi (sozlamasi: asterisk/extensions.conf):
            faqat ovozli agent kaliti bilan, egasining vazifalari, boshqa mijozlar va ichki ma'lumot mijozga berilmaydi.
            Ish vaqtida (Sozlamalar → Telefon liniyasi, «kerak bo'lsa o'tkazadi» rejimi) AI qo'ng'iroqni administratorga o'tkaza oladi:
            Asterisk'ga «channel redirect» — [operator]; administrator ko'tarmasa, qo'ng'iroq AI'ga qaytadi (3-rejim)
+  chiquvchi — AI o'zi qilgan qo'ng'iroq (4-rejim): egasi Telegram'da «📞 Qo'ng'iroq qilish»ni bosdi, Asterisk shahar raqamidan terdi,
+           odam ko'tardi — outcall.py (topshiriq Palantir'dan, natija, matn va yozuv egasiga)
+  Mijoz va chiquvchi qo'ng'iroqlar yozib olinadi (stereo WAV: chapda suhbatdosh, o'ngda AI) — Palantir'da tinglanadi
   ilova  — klinikaning Android telefoni (android/): SIM'ga kelgan qo'ng'iroqni o'zi ko'taradi va Wi-Fi orqali shu yerga ulanadi —
            kalit qatori (SIP_APP_KEY), keyin xuddi Asterisk'dagi kabi AudioSocket oqimi. Liniya yoki shlyuz kerak emas
 Ishga tushirish:  tgvoice\\.venv\\Scripts\\python.exe tgvoice\\sip_live.py"""
 import array
 import asyncio
 import hmac
+import io
 import os
 import struct
 import subprocess
 import sys
 import time
+import wave
 from datetime import datetime
 
 import httpx
@@ -34,6 +39,7 @@ if '--stend' in sys.argv:
 from call_live import PALANTIR, LIVE_VOICE, UZ_TZ, Bridge, log, up_24_to_48
 from resample import Downsampler
 from common import env
+from outcall import OutDesk, outcall_busy
 from reception import MISSED_AI, Desk, missed_call
 from web_live import WEB_PORT, WebVoice
 
@@ -80,15 +86,38 @@ TOKEN_TTL_S = 6 * 3600
 # AudioSocket xabarlari: 1 bayt tur, 2 bayt uzunlik (big-endian), keyin ma'lumot
 HANGUP, CALL_ID, DTMF, AUDIO, ERROR = 0x00, 0x01, 0x03, 0x10, 0xFF
 OWNER, CUSTOMER, MISSED = '1', '2', '3'          # MISSED — mijoz, AI o'tkazdi, administrator ko'tarmadi (AI'ga qaytdi)
+OUTCALL = '4'                                      # AI o'zi qilgan qo'ng'iroq: «raqam» o'rnida — topshiriq kodi (outcall.py)
 CUSTOMERS = (CUSTOMER, MISSED)
+DESKS = (*CUSTOMERS, OUTCALL)                      # ovozli agent kaliti bilan ishlaydi, mijozlar joyini egallaydi, yozib olinadi
+OUTCALL_LIMIT_S = 300                              # chiquvchi qo'ng'iroq — bitta topshiriq, uzoq cho'zilmasin
 HANDOFF_SPEECH_S = 10                              # «Hozir ulayman» gapi tugashini shuncha kutib, keyin o'tkaziladi
 
 def parse_call_id(raw: bytes) -> tuple[str, str]:
-    """Asterisk yuborgan id (extensions.conf): 1-raqam — kim (1 egasi, 2 mijoz), keyingi 2 tasi — telefon raqami uzunligi,
+    """Asterisk yuborgan id (extensions.conf): 1-raqam — kim (1 egasi, 2 mijoz, 3 qaytgan mijoz, 4 chiquvchi), keyingi 2 tasi — telefon raqami uzunligi,
     keyingi 13 tasi — raqamning o'zi (oldi nol bilan to'ldirilgan; uzunlik bor — raqamdagi o'z nollari yo'qolmaydi)"""
     digits = raw.hex()
     length = int(digits[1:3]) if digits[1:3].isdigit() else 0
     return digits[0], digits[3:16][13 - min(length, 13):] if length else ''
+
+
+RECORD_MAX_S = 480                                 # yozuv shundan uzun bo'lmaydi (xotira; qo'ng'iroqlar 7 daqiqagacha)
+RECORD_BYTES = LINE_RATE * 2 * RECORD_MAX_S
+
+
+def stereo_wav(left: bytes, right: bytes, rate: int = LINE_RATE) -> bytes:
+    """Ikki ovoz (16-bit mono) bitta stereo WAV'ga: chapda suhbatdosh, o'ngda AI (aralashtirilmaydi — ovoz buzilmaydi).
+    Qisqasi oxiridan jimlik bilan to'ldiriladi"""
+    n = max(len(left), len(right)) // 2
+    both = array.array('h', bytes(n * 4))
+    both[0::2] = array.array('h', left[:n * 2].ljust(n * 2, b'\0'))
+    both[1::2] = array.array('h', right[:n * 2].ljust(n * 2, b'\0'))
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(both.tobytes())
+    return buf.getvalue()
 
 
 def call_uuid(raw: bytes) -> str:
@@ -200,21 +229,43 @@ class PhoneBridge(Bridge):
         self.rescued = False                    # AI ishlamay qoldi — qo'ng'iroq administratorga burildi
         # Mijoz qo'ng'irog'i — AI qabulxona (faqat ovozli agent kaliti bilan); egasiniki — Palantir kaliti bilan.
         # Administrator ko'tarmay AI'ga qaytgan qo'ng'iroqda yana o'tkazilmaydi (aylanib qolmasin)
-        self.desk = Desk(caller, missed=mode == MISSED, can_transfer=mode == CUSTOMER) if mode in CUSTOMERS else None
+        # AI o'zi qilgan qo'ng'iroqda «caller» — topshiriq kodi (extensions.conf, [chiquvchi])
+        self.desk = (OutDesk(caller) if mode == OUTCALL else Desk(caller, missed=mode == MISSED, can_transfer=mode == CUSTOMER)) if mode in DESKS else None
+        # Suhbat yozuvi (mijoz va chiquvchi qo'ng'iroq): suhbatdosh ovozi va liniyaga ketgan AI ovozi, 8 kHz 16-bit
+        self.heard = bytearray() if mode in DESKS else None
+        self.said = bytearray() if mode in DESKS else None
         self.live = None                        # Gemini Live seansi (o'tkazib bo'lmasa AI'ga aytish uchun)
         self.voice_at = 0.0                     # AI ovozi liniyaga oxirgi marta ketgan payt
         self.to_line = Downsampler()            # AI ovozi liniya chastotasiga: har qo'ng'iroqqa o'z filtri
         self.echo = {'cut': 0, 'cut_max': 0, 'pass': 0, 'pass_max': 0}   # aks-sado filtri hisobi (jurnalga, sozlash uchun)
-        self.call_limit_s = CUSTOMER_LIMIT_S if mode in CUSTOMERS else OWNER_LIMIT_S
+        self.call_limit_s = OUTCALL_LIMIT_S if mode == OUTCALL else CUSTOMER_LIMIT_S if mode in CUSTOMERS else OWNER_LIMIT_S
         self.palantir.http.headers['Authorization'] = f'Bearer {token}'
         self.who = caller or 'raqami yashirin'
         # Jurnalda qaysi qo'ng'iroq: tartib raqami va telefonning oxirgi 4 raqami
-        self.tag = f"[#{number} {'egasi' if mode == OWNER else 'mijoz'} {caller[-4:] or 'yashirin'}] "
+        self.tag = f"[#{number} {'egasi' if mode == OWNER else 'chiquvchi' if mode == OUTCALL else 'mijoz'} {caller[-4:] or 'yashirin'}] "
         # Asterisk qo'ng'iroqni ko'tarib bo'lib ulanadi: ovoz kelishini kutish shart emas (jim turgan odam ham salom eshitsin)
         self.connected.set()
 
     async def login(self):
         """Kalit allaqachon bor (Token)"""
+
+    def on_audio(self, pcm: bytes):
+        if self.heard is not None and len(self.heard) < RECORD_BYTES:
+            self.heard += pcm
+        super().on_audio(pcm)
+
+    def record_said(self, chunk: bytes):
+        """Liniyaga ketgan AI ovozi yozuvga. Birinchi bo'lak — suhbatdosh ovozi bilan bir vaqtga (AI ulanguncha o'tgan vaqt — jimlik)"""
+        if self.said is None or len(self.said) >= RECORD_BYTES:
+            return
+        if not self.said and self.heard:
+            self.said += bytes(len(self.heard) - len(self.heard) % 2)
+        self.said += chunk
+
+    def recording(self) -> bytes | None:
+        if self.heard is None or self.said is None or not (self.heard or self.said):
+            return None
+        return stereo_wav(bytes(self.heard), bytes(self.said))
 
     def from_live(self, pcm24: bytes) -> bytes:
         return self.to_line(pcm24)    # 24 → 8 kHz: filtr bilan, aks holda «s», «sh» xirillaydi (resample.py)
@@ -259,6 +310,7 @@ class PhoneBridge(Bridge):
             else:
                 chunk = silence
             self.writer.write(frame(AUDIO, chunk))
+            self.record_said(chunk)
             await self.writer.drain()
             i += 1
             delay = start + i * FRAME_MS / 1000 - time.monotonic()
@@ -321,10 +373,19 @@ class PhoneBridge(Bridge):
         if not self.started:
             return
         try:
-            await self.desk.report(self.started, round((datetime.now(UZ_TZ) - self.started).total_seconds()), self.lines)
+            call_id = await self.desk.report(self.started, round((datetime.now(UZ_TZ) - self.started).total_seconds()), self.lines)
             self.log('—', f"hisobot yuborildi: {self.desk.outcome()}")
         except Exception as e:
             self.log('—', f"hisobot yuborilmadi: {type(e).__name__}: {str(e)[:160]}")
+            return
+        wav = self.recording()
+        if not call_id or not wav:
+            return
+        try:
+            ok = await self.desk.gateway.upload_audio(call_id, wav)
+            self.log('—', f"yozuv {'yuklandi' if ok else 'yuklanmadi'} ({len(wav) // 1024} KB)")
+        except Exception as e:
+            self.log('—', f"yozuv yuklanmadi: {type(e).__name__}: {str(e)[:160]}")
 
     async def close(self):
         await super().close()
@@ -423,16 +484,16 @@ class Server:
             writer.close()
             return
         mode, caller = parse_call_id(raw)
-        if mode not in (OWNER, *CUSTOMERS):
+        if mode not in (OWNER, *DESKS):
             writer.close()
             return
-        if mode in CUSTOMERS and not self.reception:
+        if mode in DESKS and not self.reception:
             log('—', f"mijoz qo'ng'irog'i ({caller or 'yashirin raqam'}) ko'tarilmadi: .env da VOICE_AGENT_KEY yo'q")
             writer.write(frame(HANGUP))
             writer.close()
             return
         # Administrator ko'tarmay AI'ga qaytgan mijoz (MISSED) band deb qaytarilmaydi: u allaqachon navbatda edi
-        busy = self.active >= MAX_CALLS or (mode == CUSTOMER and self.customers >= CUSTOMER_SLOTS)
+        busy = self.active >= MAX_CALLS or (mode in (CUSTOMER, OUTCALL) and self.customers >= CUSTOMER_SLOTS)
         if busy:
             log('—', f"band: {self.active} ta qo'ng'iroq ketyapti, {caller or 'yashirin raqam'} ko'tarilmadi")
             writer.write(frame(HANGUP))
@@ -443,9 +504,14 @@ class Server:
                 task = asyncio.create_task(self.missed(caller))
                 self.pending.add(task)
                 task.add_done_callback(self.pending.discard)
+            # AI o'zi qilgan qo'ng'iroq: odam ko'tardi, AI esa band — egasiga asl sababi (aks holda 90 s dan keyin «ko'tarmadi» bo'lardi)
+            if mode == OUTCALL and caller:
+                task = asyncio.create_task(outcall_busy(caller))
+                self.pending.add(task)
+                task.add_done_callback(self.pending.discard)
             return
         self.active += 1
-        self.customers += mode in CUSTOMERS
+        self.customers += mode in DESKS
         self.count += 1
         bridge: PhoneBridge | None = None
         reading: asyncio.Task | None = None
@@ -459,9 +525,15 @@ class Server:
             log('—', f"qo'ng'iroq xatosi: {type(e).__name__}: {str(e)[:200]}")
             if bridge and not bridge.done.is_set():
                 await bridge.rescue(f'{type(e).__name__}: {str(e)[:120]}')
+            # AI o'zi qilgan qo'ng'iroq: topshiriq olingan, natija yetmadi (Gemini ulanmadi va h.k.) — egasi «gaplashyapti»da qolib ketmasin
+            if bridge and mode == OUTCALL and bridge.desk.task and not bridge.desk.reported:
+                try:
+                    await bridge.desk.report(datetime.now(UZ_TZ), 0, [])
+                except Exception as err:
+                    log('—', f"chiquvchi qo'ng'iroq natijasi yuborilmadi: {type(err).__name__}")
         finally:
             self.active -= 1
-            self.customers -= mode in CUSTOMERS
+            self.customers -= mode in DESKS
             if bridge:
                 bridge.done.set()
             if reading:

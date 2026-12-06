@@ -191,9 +191,16 @@ class Gateway:
         r = await self.http.post('/api/voice/requests', json=record)
         return r.status_code == 200
 
-    async def report(self, record: dict) -> None:
+    async def report(self, record: dict) -> str | None:
+        """Qaytadi — qo'ng'iroq id'si (suhbat yozuvi shunga yuklanadi)"""
         r = await self.http.post('/api/voice/calls', json=record)
         r.raise_for_status()
+        return (r.json().get('call') or {}).get('id')
+
+    async def upload_audio(self, call_id: str, wav: bytes) -> bool:
+        """Suhbat yozuvi (WAV) — panelda tinglanadi. Server eski bo'lsa (404) — yozuvsiz qoladi"""
+        r = await self.http.post(f'/api/voice/calls/{call_id}/audio', content=wav, headers={'Content-Type': 'audio/wav'}, timeout=60)
+        return r.status_code == 200
 
     async def close(self):
         await self.http.aclose()
@@ -382,14 +389,15 @@ class Desk:
         parts += [f"So'rov: {r}" for r in self.requests]
         return '; '.join(parts)[:120] or "Ma'lumot oldi"
 
-    async def report(self, started: datetime, seconds: int, lines: list[dict]) -> None:
-        """Qo'ng'iroq Palantir'ga: panelda ko'rinadi, egasiga Telegram'da qisqa xabar (natija, qabul). Sinovda — yuborilmaydi"""
+    async def report(self, started: datetime, seconds: int, lines: list[dict]) -> str | None:
+        """Qo'ng'iroq Palantir'ga: panelda ko'rinadi, egasiga Telegram'da qisqa xabar (natija, qabul). Sinovda — yuborilmaydi.
+        Qaytadi — qo'ng'iroq id'si (suhbat yozuvi shunga yuklanadi)"""
         if self.test:
-            return
+            return None
         transcript = [{'who': 'caller' if l['who'] == 'Siz' else 'ai', 'text': l['text'][:600]} for l in lines if l['who'] != 'Amal']
         if self.requests:   # so'rovlar to'liq — hisobot matnida (natija qatori 120 belgi bilan cheklangan)
             transcript.append({'who': 'ai', 'text': ("So'rovlar: " + ' | '.join(self.requests))[:600]})
-        await self.gateway.report({
+        return await self.gateway.report({
             'phone': self.caller or 'yashirin', 'name': self.name or None, 'startedAt': started.isoformat(),
             'durationSec': seconds, 'outcome': self.outcome(), 'booked': '; '.join(self.booked)[:120] or None,
             'transcript': transcript[-200:],

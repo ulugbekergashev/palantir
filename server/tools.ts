@@ -44,6 +44,7 @@ import { BRAND_DEFS, CONTENT_DEFS } from './content/tools';
 import { SMM_DEFS } from './smm/tools';
 import { ADS_DEFS } from './ads/tools';
 import { NUMBER_DEFS } from './numbersTools';
+import { OUTCALL_DEFS } from './voice/outcallTools';
 import { ToolError, assertOwnNumbers, assertOwnWords, def, markStrangers, type ToolCtx, type ToolDef } from './toolkit';
 import { TEAM_NAME, crewHas, crewLicensed, type CrewMember } from '../src/lib/crew';
 import { events } from './orders/store';
@@ -420,7 +421,7 @@ It takes a minute or two. Afterwards tell the owner in one or two sentences what
 
 /** Mijozga yoziladigan xabar — Qabulxonaning ishi: kim so'rasa ham (Yordamchi, ertalabki reja), uning ovozi va qoidalari bilan */
 const { draft_followup, ...BASE_DEFS } = DEFS;
-const QABULXONA_DEFS = { draft_followup };
+const QABULXONA_DEFS = { draft_followup, ...OUTCALL_DEFS };
 
 const schemaOf = (s: z.ZodType) => {
   const { $schema: _, ...rest } = z.toJSONSchema(s) as Record<string, unknown>;
@@ -477,6 +478,7 @@ const JOURNAL: Record<string, string> = {
   content_drafts: 'Kanal posti tayyorlandi', draft_post: 'Instagram posti tayyorlanyapti (rasm chizilyapti)', content_plan: 'Kontent-reja tuzildi',
   content_video: 'Video ssenariysi va ovozi tayyorlandi', content_brand_book: 'Brend-buk yozildi', ads_plan: 'Reklama rejasi tuzildi', ads_pause: "Reklama to'xtatildi",
   draft_followup: 'Mijozga xabar tayyorlandi (yuborishni egasi bosadi)',
+  plan_phone_call: "Qo'ng'iroq rejasi tuzildi (qo'ng'iroqni egasi bosadi)",
 };
 function journal(name: string, input: unknown, ctx: ToolCtx): void {
   const member = toolOwner(name);
@@ -513,7 +515,7 @@ function deferTool(name: string, input: unknown, ctx: ToolCtx, e: PausedError): 
 export async function runTool(name: string, input: unknown, ctx: ToolCtx): Promise<ToolOutcome> {
   // Klinika asboblari faqat DentaCRM ulangan biznesda ishlaydi (ro'yxatda bo'lmasa ham chaqirilishi mumkin)
   if (isCrmTool(name) && !crmConnected(ctx.biz.id)) return { content: "DentaCRM ulanmagan — egasi panel → Ulanishlar'da ulashi kerak", isError: true };
-  const all: Record<string, ToolDef<z.ZodType>> = { ...DEFS, ...NUMBER_DEFS, ...REQUEST_DEFS, ...WORK_DEFS, ...HR_DEFS, ...TRAIN_DEFS, ...CAMERA_DEFS, ...KONTENT_DEFS, ...BRAND_DEFS, ...ADS_DEFS, ...COMPUTER_DEFS, ...(devEnabled() ? DEV_DEFS : {}), ...MARKETING_DEFS, ...CRM_DEFS };
+  const all: Record<string, ToolDef<z.ZodType>> = { ...DEFS, ...OUTCALL_DEFS, ...NUMBER_DEFS, ...REQUEST_DEFS, ...WORK_DEFS, ...HR_DEFS, ...TRAIN_DEFS, ...CAMERA_DEFS, ...KONTENT_DEFS, ...BRAND_DEFS, ...ADS_DEFS, ...COMPUTER_DEFS, ...(devEnabled() ? DEV_DEFS : {}), ...MARKETING_DEFS, ...CRM_DEFS };
   const d = Object.hasOwn(all, name) ? all[name] : undefined;
   if (!d) return { content: `Noma'lum asbob: ${name}`, isError: true };
   // Mutaxassis jamoada emas — uning ishi qilinmaydi (ro'yxatda bo'lmasa ham chaqirilishi mumkin: eski suhbat, obuna)

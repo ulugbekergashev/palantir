@@ -37,6 +37,7 @@ import { REMIND_AFTER_MS, undoWorkRow, workChats } from './inbox/workChats';
 import { HrError, decideCandidate, postVacancy } from './hr/recruit';
 import { vacancies } from './hr/store';
 import { trainingButton } from './hr/train';
+import { CALL_CODE, CANCEL_CODE, outcallButton } from './voice/outcalls';
 
 const REMIND_HOURS = REMIND_AFTER_MS / 3600_000;
 import { waiting } from './serviceStore';
@@ -75,6 +76,11 @@ export function registerButtons(bot: Telegraf, d: ButtonDeps): void {
     if (!biz || !id) return toast(ctx, 'Bu tugma eskirgan');
     const msg = ctx.callbackQuery.message;
 
+    // AI qo'ng'iroq rejasi (voice/outcalls.ts): faqat egasi bosadi — tugma qo'ng'iroqning tasdig'i
+    if (code === CALL_CODE || code === CANCEL_CODE) {
+      if (!ownerBiz) return toast(ctx, 'Bu tugma eskirgan');
+      return toast(ctx, (await outcallButton(ownerBiz, code, id)) ?? 'Bu tugma eskirgan');
+    }
     // Kompyuterdagi ish: xavfli amalga ruxsat, to'xtatish, brauzer oynasini yopish
     if (code === 'ca' || code === 'cx') return toast(ctx, answerApproval(biz.id, id, code === 'ca') ?? 'Bu so\'rov eskirgan');
     if (code === 'cs') return toast(ctx, stopJob(biz.id, id) ? "To'xtatyapman…" : 'Ish allaqachon tugagan');

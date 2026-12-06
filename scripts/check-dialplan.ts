@@ -95,6 +95,9 @@ function stage(): string {
       '[globals]', `PALANTIR_URL=http://127.0.0.1:${httpPort}`, `PALANTIR_KEY=${KEY}`, '',
       '[sinov_ai]', 'exten => _X.,1,Set(CALLERID(num)=${EXTEN})', ` same => n,Set(AI_SOCKET=127.0.0.1:${aiPort})`, ' same => n,Goto(shahar,${EXTEN},1)', '',
       '[sinov_aiyoq]', 'exten => _X.,1,Set(CALLERID(num)=${EXTEN})', ` same => n,Set(AI_SOCKET=127.0.0.1:${noAiPort})`, ' same => n,Goto(shahar,${EXTEN},1)', '',
+      // AI chiquvchi qo'ng'iroq: odam ko'targan kanal [chiquvchi] ga kod bilan kiradi (Palantir «channel originate … extension <kod>@chiquvchi»)
+      '[sinov_chiq]', `exten => _X.,1,Set(AI_SOCKET=127.0.0.1:${aiPort})`, ' same => n,Goto(chiquvchi,${EXTEN},1)', '',
+      '[sinov_chiqyoq]', `exten => _X.,1,Set(AI_SOCKET=127.0.0.1:${noAiPort})`, ' same => n,Goto(chiquvchi,${EXTEN},1)', '',
       // Soxta administrator telefoni (ADMIN_PHONE): «javob» — ko'taradi, 3 s gaplashib qo'yadi; «jim» — jiringlaydi, ko'tarmaydi
       '[sinov_admin]', 'exten => javob,1,Answer()', ' same => n,Wait(3)', ' same => n,Hangup()', 'exten => jim,1,Wait(60)', '',
     ].join('\n'),
@@ -105,7 +108,7 @@ function stage(): string {
 }
 
 /** Qo'ng'iroq: «mijoz» raqamdan; tugashini kutadi (kanal qolmaguncha). Qaytaradi: necha soniya davom etdi */
-async function call(phone: string, ctx: 'sinov_ai' | 'sinov_aiyoq'): Promise<number> {
+async function call(phone: string, ctx: 'sinov_ai' | 'sinov_aiyoq' | 'sinov_chiq' | 'sinov_chiqyoq'): Promise<number> {
   const started = Date.now();
   ast(`channel originate Local/${phone}@${ctx}/n application Wait 60`);
   await sleep(1_000);
@@ -215,6 +218,16 @@ try {
   console.log("\n# Palantir kalitni tanimadi (401 — JSON xato)");
   await call('998900000007', 'sinov_ai');
   ok("qo'shtirnoqli javob yo'lni buzmadi — AI oladi", aiGot('998900000007')?.mode === '2' && !missed('998900000007'));
+
+  console.log("\n# AI o'zi qilgan qo'ng'iroq (odam ko'tardi) — [chiquvchi]");
+  admin('jim');   // yo'l adashib [yordam] ga borsa — 20 s jiringlab qolardi
+  await call('1234567890', 'sinov_chiq');
+  const out4 = aiGot('1234567890');
+  ok("AI ulandi: chiquvchi rejim (4), topshiriq kodi AudioSocket id'sida", out4?.mode === '4', JSON.stringify(out4 && { mode: out4.mode, phone: out4.phone }));
+  const took = await call('1234567891', 'sinov_chiqyoq');
+  ok("AI ulanmasa — administratorga ham, «qayta qo'ng'iroq qiling» so'roviga ham bormaydi, darhol uziladi",
+    !aiGot('1234567891') && !missed('1234567891') && !answeredFor('1234567891') && took < 8, `${took} s`);
+  admin(null);
 
   console.log("\n# AI suhbat o'rtasida yiqildi (sip_live.py o'ldi yoki yangilanishda o'chirildi) — qayta ishga tushganda qutqaradi");
   // Ikkalasi bir vaqtda: biri keskin uziladi (RST), biri tinch yopiladi (FIN) — ikkalasida ham go'shak yo'q

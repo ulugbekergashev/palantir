@@ -19,7 +19,8 @@ import { openRequest, settleByBooking } from '../requests/index';
 import { phoneCalls } from '../phone/store';
 import { newVoiceKey, voiceKeyOwner } from './agentKey';
 import { readInstallState, startRemoteInstall } from './phoneInstall';
-import { applyLine, canInstallPhone, checkLine, connectZadarma, launchPhoneInstall, lineRouting, lineView, newAdminPassword, phoneAiOn, routeNow, saveRouting, saveTrunk, transferNow } from './line';
+import { mountOutcalls, setDialer } from './outcalls';
+import { applyLine, canInstallPhone, checkLine, connectZadarma, dialOut, launchPhoneInstall, lineRouting, lineView, newAdminPassword, phoneAiOn, routeNow, saveRouting, saveTrunk, transferNow } from './line';
 import { adoptVoiceKey } from './serviceEnv';
 import { LINE_CALL_WINDOW_MS, markLineCall } from './lineCalls';
 import { ZadarmaError } from './zadarma';
@@ -170,6 +171,10 @@ export function mountVoice(app: Express, { asBiz, bad, fromThisPc }: Deps): void
     }
   };
   const waitingCheck =(biz: BusinessRow, phone: string) => Date.now() - (unknownWrites.get(`${biz.id}:${phone}`) ?? 0) < HOUR_MS;
+
+  // AI chiquvchi qo'ng'iroq: maqsad, natija, yozuv (outcalls.ts); terish — Asterisk orqali
+  setDialer(dialOut);
+  mountOutcalls(app, { asAgent, bad, who: assistantOf });
 
   // Panel: qo'ng'iroqlar ro'yxati va agent kaliti
   app.get('/api/calls', asBiz((_req, res, biz) => res.json({ calls: calls.recent(biz.id) })));
