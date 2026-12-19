@@ -1,5 +1,15 @@
 Klinikalar shu kechasi o'zi yangilanadi. Yangilanishdan keyin biror narsa ishlamasa — Palantir o'zi oldingi nashrga qaytadi.
 
+## 0.4.45 da yangi
+
+- **AI o'zi qo'ng'iroq qiladi:** Telegram'da «falonchiga qo'ng'iroq qilib, …ni so'ra» deysiz — AI reja kartasini ko'rsatadi, siz «📞 Qo'ng'iroq qilish»ni bossangizgina SkyLine raqamidan qo'ng'iroq qiladi. Natija, suhbat matni va yozuvi Telegram'ga keladi. AI bilan bo'lgan kiruvchi suhbatlar ham yozib olinadi va panelda tinglanadi.
+- **SkyLine — asosiy telefon operatori:** ulash ustasida va Sozlamalarda birinchi turadi.
+- **Mijoz botni bloklasa:** so'rov kartasida «🚫 Botni bloklagan» ko'rinadi va «Mijozga yozish» tugmasi yo'qoladi. Telegram xatolari endi o'zbekcha tushuntiriladi.
+- **«Qidiruvdan topgan»:** botni havolasiz, Telegram qidiruvidan topib yozgan mijoz kartada shunday belgilanadi.
+- **Ogohlantirishlar kamroq:** kompyuter uxlab-uyg'onganda telefon liniyasi haqida bekor xabar kelmaydi. Muammo tiklanganda yangi xabar emas — o'sha ogohlantirishning o'zi «tiklandi» bo'lib o'zgaradi.
+- **Raqamni uzish:** Sozlamalar → Telefon liniyasi'da ulangan raqamni bir tugma bilan uzasiz.
+- **Disk deyarli to'lsa** Palantir yana bir marta, qattiqroq ogohlantiradi — disk tugasa yangi xabar va qabullar saqlanmaydi.
+
 ## 0.4.44 da yangi
 
 - **Hamma reklama kabinetlari bitta tugmada:** mijozlar kabinetlarini boshqarsangiz, «Claude orqali ulash» hammasini birdan ulaydi. Telegram'da kabinet nomini aytasiz («Xatna'da …»), Targetolog o'sha kabinetda ishlaydi; tushunarsiz bo'lsa — so'raydi.
