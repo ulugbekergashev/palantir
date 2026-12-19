@@ -106,6 +106,7 @@ export const tgServer = patient(createServer(async (req: IncomingMessage, res: S
       return reply({ file_id: params.file_id, file_unique_id: 'u1', file_size: doc?.length ?? VOICE_BYTES.length, file_path: doc ? `doc/${String(params.file_id)}` : 'voice/file_1.oga' });
     }
     case 'sendMessage': case 'sendPhoto': case 'sendDocument': case 'copyMessage':
+      if (botBlockedBy.has(Number(params.chat_id))) return fail(403, 'Forbidden: bot was blocked by the user');
       entry.id = ++messageId;
       return reply({ message_id: entry.id, date: 0, chat: { id: Number(params.chat_id), type: Number(params.chat_id) < 0 ? 'channel' : 'private' }, text: params.text, caption: params.caption });
     case 'editMessageCaption': case 'editMessageText':
@@ -170,6 +171,21 @@ export const businessMessage = (o: { connectionId: string; chatId: number; fromI
     from: { ...user(o.fromId), ...(o.name ? { first_name: o.name } : {}) }, ...(o.viaBot ? { sender_business_bot: { id: 999, is_bot: true, first_name: 'Palantir' } } : {}),
   },
 });
+/** Botni bloklagan odamlar: ularga yuborilgan xabar 403 qaytaradi (Telegram kabi) */
+export const botBlockedBy = new Set<number>();
+/** Odam botni bloklad (blocked) yoki blokdan chiqardi — Telegram buni my_chat_member bilan aytadi */
+export const blockBot = (from: number, blocked: boolean) => {
+  if (blocked) botBlockedBy.add(from); else botBlockedBy.delete(from);
+  const bot = { id: 999, is_bot: true, first_name: 'Palantir' };
+  return updates.push({
+    update_id: updateId++,
+    my_chat_member: {
+      chat: chat(from), from: user(from), date: Math.floor(Date.now() / 1000),
+      old_chat_member: { status: blocked ? 'member' : 'kicked', user: bot, ...(blocked ? {} : { until_date: 0 }) },
+      new_chat_member: { status: blocked ? 'kicked' : 'member', user: bot, ...(blocked ? { until_date: 0 } : {}) },
+    },
+  });
+};
 export const addedToChannel = (by: number) => updates.push({
   update_id: updateId++,
   my_chat_member: {

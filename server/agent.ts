@@ -34,6 +34,7 @@ import { currentLane, laneClosedUntil, pausedText, withLane } from './subscripti
 import { ownerTurn } from './subscription/owner';
 import { companyContext } from './company';
 import { crewFromData } from './crew';
+import { botBlock } from './botIdentity';
 
 type Msg = Anthropic.Beta.BetaMessageParam;
 type Block = Anthropic.Beta.BetaContentBlockParam;
@@ -192,6 +193,7 @@ ${COMMON_RULES}
       ? `<previous_session>\nThe last messages before this conversation started (for continuity; the tools have the current data):\n${recent.map(e => `${e.role === 'owner' ? 'Owner' : 'Palantir'}: ${e.text.slice(0, 300)}`).join('\n')}\n</previous_session>`
       : '',
     clinicBlock(b),
+    as ? '' : botBlock(),
     as ? actingAs(as) : teamBlock(b),
     standingOrders(b, as),
     (as ? as === 'qabulxona' : crewHas(b, 'qabulxona')) ? customerVoice(b, as) : '',

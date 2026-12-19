@@ -38,6 +38,8 @@ import { splitForInstagram } from './igRules';
 import { canMarkPersonal, personalRow } from './personal';
 import { autonomyOffer, recordOutcome } from './autonomy';
 import { missingBasics } from '../setup/gaps';
+import { tgErrorText } from './tgErrors';
+import { NO_LINK_SOURCE } from '../botIdentity';
 
 export interface Sender {
   /** Shu mijozga shu kanal orqali yozish mumkinmi */
@@ -82,6 +84,12 @@ export const replySettings = (biz: BusinessRow): AutoReply => {
 };
 
 const CHANNEL_LABEL: Record<LeadChannel, string> = { bot: 'Telegram bot', telegram: 'Telegram', instagram: 'Instagram', manual: "qo'lda" };
+/**
+ * Kanal nomi kartada. Botni havolasiz ochgan odam — Telegram qidiruvidan topgan (bot ochiq: nomi yoki @username bo'yicha topiladi):
+ * egasi «bu botni hech kimga bermaganman-ku» deb hayron bo'lmasin (2026-12-19)
+ */
+const channelOf = (lead: LeadRow, ch: LeadChannel = lead.channel) =>
+  `${CHANNEL_LABEL[ch]}${ch === 'bot' && lead.source === NO_LINK_SOURCE ? ' (qidiruvdan topgan)' : ''}`;
 /** Qaysi kanal orqali yozish: mijoz qayerda yozishgan bo'lsa — o'sha yerda */
 const ROUTES: Record<LeadChannel, LeadChannel[]> = { bot: ['bot', 'telegram'], telegram: ['telegram', 'bot'], instagram: ['instagram'], manual: ['telegram', 'bot'] };
 
@@ -128,6 +136,7 @@ export async function sendToLead(biz: BusinessRow, lead: LeadRow, text: string, 
   }
   throw last ?? new Error(lead.channel === 'instagram'
     ? 'Instagram ulanmagan — panel → Ulanishlar'
+    : lead.botBlockedAt ? tgErrorText(new Error('bot was blocked by the user'), lead.name || (lead.username ? `@${lead.username}` : 'Mijoz'))
     : "Bu mijozga Palantir yoza olmaydi: u botga yozmagan, shaxsiy Telegram esa ulanmagan");
 }
 
@@ -516,7 +525,7 @@ async function receive(biz: BusinessRow, lead: LeadRow, fresh: InboxMessage[], d
   try {
     const ch = await sendToLead(biz, lead, text, 'palantir');
     // Qabul — darhol aytiladi; kechasi ovozsiz (B7: kechasi faqat shoshilinch xabar ovoz bilan)
-    await owner?.notify(biz, `🤖 <b>${who(lead)}</b> · ${CHANNEL_LABEL[ch]}\n${line}\n<i>${esc(cut(text, 1500))}</i>`, undefined, nightNow()).catch(() => {});
+    await owner?.notify(biz, `🤖 <b>${who(lead)}</b> · ${channelOf(lead, ch)}\n${line}\n<i>${esc(cut(text, 1500))}</i>`, undefined, nightNow()).catch(() => {});
   } catch (e) {
     // Qabul CRM'da bor, lekin bemor bilmaydi — egasi o'zi aytishi kerak
     await owner?.notify(biz, `⚠️ <b>${who(lead)}</b>\n${line}\nLekin bemorga xabar yetmadi (${esc((e as Error).message)}) — o'zingiz ayting.`).catch(() => {});
@@ -568,7 +577,7 @@ async function changeFlow(biz: BusinessRow, lead: LeadRow, fresh: InboxMessage[]
   try {
     const ch = await sendToLead(biz, lead, text, 'palantir');
     // Qabul — darhol aytiladi; kechasi ovozsiz (B7: kechasi faqat shoshilinch xabar ovoz bilan)
-    await owner?.notify(biz, `🤖 <b>${who(lead)}</b> · ${CHANNEL_LABEL[ch]}\n${line}\n<i>${esc(cut(text, 1500))}</i>`, undefined, nightNow()).catch(() => {});
+    await owner?.notify(biz, `🤖 <b>${who(lead)}</b> · ${channelOf(lead, ch)}\n${line}\n<i>${esc(cut(text, 1500))}</i>`, undefined, nightNow()).catch(() => {});
   } catch (e) {
     await owner?.notify(biz, `⚠️ <b>${who(lead)}</b>\n${line}\nLekin bemorga xabar yetmadi (${esc((e as Error).message)}) — o'zingiz ayting.`).catch(() => {});
   }
@@ -608,7 +617,7 @@ async function forward(biz: BusinessRow, lead: LeadRow, fresh: InboxMessage[], n
   if (!fresh.length) return;
   if (waitAnswer) waiting.mark(biz.id, lead.id, note);
   if (!owner) return;
-  const body = [`💬 <b>${who(lead)}</b> · ${CHANNEL_LABEL[lead.channel]}`, quotes(fresh), note ? `\nℹ️ ${esc(note)}` : ''];
+  const body = [`💬 <b>${who(lead)}</b> · ${channelOf(lead)}`, quotes(fresh), note ? `\nℹ️ ${esc(note)}` : ''];
   let sentTo: { chatId: string; messageId: number }[];
   try {
     // Qabulxona xodimlari (bo'lsa) va egasi: kim birinchi ko'rsa — kartaga «Reply» qilib javob beradi
@@ -667,7 +676,7 @@ async function card(biz: BusinessRow, lead: LeadRow, fresh: InboxMessage[], r: R
   const merged = withRequest
     ? mergedCard(withRequest, leads.get(biz.id, lead.id) ?? lead, { html: `${replyPart(r)}\n\n${REPLY_HINT}`, rows: replyKeyboard(r).inline_keyboard, pending: true }, '🆕')
     : null;
-  const html = merged?.html ?? [`💬 <b>${who(lead)}</b> · ${CHANNEL_LABEL[lead.channel]}`, quotes(fresh), '', replyPart(r), '', REPLY_HINT].join('\n');
+  const html = merged?.html ?? [`💬 <b>${who(lead)}</b> · ${channelOf(lead)}`, quotes(fresh), '', replyPart(r), '', REPLY_HINT].join('\n');
   // Har karta yuborilishi bilan ro'yxatga: xodim kartaga darhol «Reply» qilsa yoki bossa — u topiladi
   const register = (c: { chatId: string; messageId: number }) => {
     replyCards.add(r.id, c.chatId, c.messageId);
@@ -682,7 +691,7 @@ async function card(biz: BusinessRow, lead: LeadRow, fresh: InboxMessage[], r: R
   } catch (e) {
     // Karta ketmadi: taklif panelda turibdi — egasi buni bilishi uchun qisqa xabar navbatga qo'yiladi
     console.error("[mijozlar] karta ketmadi, navbatga qo'yildi:", (e as Error).message);
-    notices.add(biz.id, [`💬 <b>${who(lead)}</b> · ${CHANNEL_LABEL[lead.channel]}`, quotes(fresh), '', '<i>Javob taklifi tayyor — tasdiqlash: panel → Mijozlar.</i>'].join('\n'));
+    notices.add(biz.id, [`💬 <b>${who(lead)}</b> · ${channelOf(lead)}`, quotes(fresh), '', '<i>Javob taklifi tayyor — tasdiqlash: panel → Mijozlar.</i>'].join('\n'));
     return false;
   }
   // Kartalar ketayotgan paytda taklif hal bo'lgan (xodim yubordi yoki o'zi javob berdi) — kechikkan kartalar ham yopilsin
@@ -698,7 +707,7 @@ const SETTLED: Partial<Record<ReplyRow['status'], string>> = { sent: '✅ Yubori
 async function settleCard(biz: BusinessRow, r: ReplyRow, status: string): Promise<void> {
   settledLabel.set(r.id, status);
   const lead = leads.get(biz.id, r.leadId);
-  const html = `💬 <b>${lead ? who(lead) : 'Mijoz'}</b> · ${CHANNEL_LABEL[r.channel]}\n✍️ <i>${esc(cut(r.text, 1500))}</i>\n\n${status}`;
+  const html = `💬 <b>${lead ? who(lead) : 'Mijoz'}</b> · ${lead ? channelOf(lead, r.channel) : CHANNEL_LABEL[r.channel]}\n✍️ <i>${esc(cut(r.text, 1500))}</i>\n\n${status}`;
   const cards = replyCards.of(r.id);
   // Birlashgan karta (B8): so'rov qismi bilan birga yangilanadi — so'rov tugmalari (ochiq bo'lsa) qoladi
   const together = new Set(cards.flatMap(c => requestCards.byMessage(c.chatId, c.messageId) ?? []));

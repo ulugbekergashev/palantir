@@ -99,7 +99,7 @@ ensureColumns('replies', { booking: 'TEXT', booked_at: 'TEXT', question: 'TEXT',
 ensureColumns('businesses', { interview: 'TEXT', owner_phone: 'TEXT', setup: 'TEXT', outcome: 'TEXT', evening_date: 'TEXT', brief_sent_date: 'TEXT', token_ver: 'INTEGER NOT NULL DEFAULT 0', support_access: 'INTEGER NOT NULL DEFAULT 0', support_ver: 'INTEGER NOT NULL DEFAULT 0', support_until: 'TEXT', crew: 'TEXT', computer_use: 'TEXT' });
 ensureColumns('support_visits', { who: 'TEXT' });
 ensureColumns('tasks', { call_to: 'TEXT', spoken: 'INTEGER NOT NULL DEFAULT 0', lead_id: 'TEXT' });
-ensureColumns('leads', { channel: "TEXT NOT NULL DEFAULT 'manual'", bot_started: 'INTEGER NOT NULL DEFAULT 0', tg_access_hash: 'TEXT', ig_user_id: 'TEXT', ig_thread: 'TEXT', last_inbound_at: 'TEXT', next_step: 'TEXT', next_at: 'TEXT', phone_key: 'TEXT', patient_id: 'TEXT', phone_proof: 'TEXT' });
+ensureColumns('leads', { channel: "TEXT NOT NULL DEFAULT 'manual'", bot_started: 'INTEGER NOT NULL DEFAULT 0', tg_access_hash: 'TEXT', ig_user_id: 'TEXT', ig_thread: 'TEXT', last_inbound_at: 'TEXT', next_step: 'TEXT', next_at: 'TEXT', phone_key: 'TEXT', patient_id: 'TEXT', phone_proof: 'TEXT', bot_blocked_at: 'TEXT' });
 db.exec(`UPDATE leads SET channel = 'bot', bot_started = 1 WHERE tg_user_id IS NOT NULL AND channel = 'manual' AND ig_user_id IS NULL AND tg_access_hash IS NULL`);
 db.exec('CREATE INDEX IF NOT EXISTS leads_ig ON leads (business_id, ig_user_id)');
 db.exec('CREATE INDEX IF NOT EXISTS leads_phone ON leads (business_id, phone_key)');
@@ -320,6 +320,8 @@ export interface LeadRow extends Lead {
   igThread: string | null;
   /** Palantir botida /start bosgan — bot unga yoza oladi */
   botStarted: boolean;
+  /** Botni bloklagan (Telegram aytdi yoki yuborishda 403): qaytib /start bosmaguncha yoki yozmaguncha bot unga yoza olmaydi */
+  botBlockedAt: string | null;
   postId: string | null;
   /** Telegram tasdiqlagan raqam (personRules.ts: proofFor): mijoz botda tugma bilan o'z raqamini yuborgan */
   phoneProof: string | null;
@@ -332,6 +334,7 @@ const toLead = (r: Raw): LeadRow => {
   const channel = String(r.channel) as LeadChannel;
   const lastInboundAt = str(r.last_inbound_at);
   const botStarted = Number(r.bot_started) === 1;
+  const botBlockedAt = str(r.bot_blocked_at);
   // Telefon bo'yicha faqat egasi o'zi kiritgan mijozga yoziladi (telegramUser.ts dagi qoida bilan bir xil)
   const viaTelegram = (channel === 'telegram' || channel === 'manual') && !!((r.tg_user_id && r.tg_access_hash) || r.username || (r.phone && channel === 'manual'))
     && connected(businessId, 'telegram');
@@ -349,7 +352,8 @@ const toLead = (r: Raw): LeadRow => {
     igUserId: str(r.ig_user_id),
     igThread: str(r.ig_thread),
     botStarted,
-    reachable: botStarted || viaTelegram || viaInstagram || viaBusiness,
+    botBlockedAt,
+    reachable: (botStarted && !botBlockedAt) || viaTelegram || viaInstagram || viaBusiness,
     channel,
     lastInboundAt,
     stage: String(r.stage) as LeadStage,
@@ -393,7 +397,8 @@ export const leads = {
   fromTelegram(businessId: string, tgUserId: string, name: string | null, username: string | null, source: string | null, postId: string | null): LeadRow {
     const existing = one('SELECT * FROM leads WHERE business_id = ? AND tg_user_id = ?', toLead, businessId, tgUserId);
     if (existing) {
-      run('UPDATE leads SET bot_started = 1, updated_at = ? WHERE id = ?', nowIso(), existing.id);
+      // /start — blokdan chiqargan bo'lsa ham shu yerga keladi (Telegram'da «Restart» tugmasi /start yuboradi)
+      run('UPDATE leads SET bot_started = 1, bot_blocked_at = NULL, updated_at = ? WHERE id = ?', nowIso(), existing.id);
       return leads.get(businessId, existing.id)!;
     }
     const id = newId(10);
@@ -409,9 +414,11 @@ export const leads = {
       : p.tgUserId ? one('SELECT * FROM leads WHERE business_id = ? AND tg_user_id = ?', toLead, businessId, p.tgUserId) : undefined;
     const now = nowIso();
     if (existing) {
+      // Botga yozdi — demak bloklamagan (Telegram bloklangan botga xabar o'tkazmaydi)
       run(`UPDATE leads SET channel = ?, last_inbound_at = ?, updated_at = ?, name = COALESCE(name, ?), username = COALESCE(username, ?),
-        phone = COALESCE(phone, ?), phone_key = COALESCE(phone_key, ?), tg_access_hash = COALESCE(?, tg_access_hash), ig_thread = COALESCE(?, ig_thread) WHERE id = ?`,
-        channel, now, now, p.name, p.username, p.phone ?? null, phoneKey(p.phone), p.tgAccessHash ?? null, p.igThread ?? null, existing.id);
+        phone = COALESCE(phone, ?), phone_key = COALESCE(phone_key, ?), tg_access_hash = COALESCE(?, tg_access_hash), ig_thread = COALESCE(?, ig_thread),
+        bot_blocked_at = CASE WHEN ? = 'bot' THEN NULL ELSE bot_blocked_at END WHERE id = ?`,
+        channel, now, now, p.name, p.username, p.phone ?? null, phoneKey(p.phone), p.tgAccessHash ?? null, p.igThread ?? null, channel, existing.id);
       return { lead: leads.get(businessId, existing.id)!, created: false };
     }
     const id = newId(10);
@@ -427,6 +434,15 @@ export const leads = {
   get: (businessId: string, id: string) => one('SELECT * FROM leads WHERE business_id = ? AND id = ?', toLead, businessId, id),
   byTelegram: (businessId: string, tgUserId: string) => one('SELECT * FROM leads WHERE business_id = ? AND tg_user_id = ?', toLead, businessId, tgUserId),
   byInstagram: (businessId: string, igUserId: string) => one('SELECT * FROM leads WHERE business_id = ? AND ig_user_id = ?', toLead, businessId, igUserId),
+  /**
+   * Odam botni blokladi (blocked) yoki blokdan chiqardi. Qaytadi: holati o'zgargan mijoz kartalari (har biznesda bittadan) —
+   * chaqiruvchi ularning ochiq so'rov kartalarini yangilaydi
+   */
+  setBotBlocked(tgUserId: string, blocked: boolean): LeadRow[] {
+    const changed = many(`SELECT * FROM leads WHERE tg_user_id = ? AND bot_started = 1 AND (bot_blocked_at IS ${blocked ? '' : 'NOT '}NULL)`, toLead, tgUserId);
+    for (const l of changed) run('UPDATE leads SET bot_blocked_at = ? WHERE id = ?', blocked ? nowIso() : null, l.id);
+    return changed.map(l => leads.get(l.businessId, l.id)!);
+  },
   /** Botga yozayotgan odam qaysi biznes mijozi (oxirgi bosgan havolasi bo'yicha) */
   latestForUser: (tgUserId: string) => one('SELECT * FROM leads WHERE tg_user_id = ? AND bot_started = 1 ORDER BY updated_at DESC LIMIT 1', toLead, tgUserId),
   list: (businessId: string, stage: LeadStage | 'all' = 'all', sinceIso?: string, limit = 300) =>

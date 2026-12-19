@@ -35,8 +35,10 @@ import { HELP_TEXT_MAX, HELP_TEXT_MIN, HelpError, askHelp } from './help';
 import { toOgg } from './tts';
 import { phoneChanged } from './people';
 import { proofFor } from './personRules';
-import { setTeamOutlet } from './requests/index';
-import { replyCards, staff } from './requests/store';
+import { refreshCards, setTeamOutlet } from './requests/index';
+import { replyCards, requests, staff } from './requests/store';
+import { isBlockedError, tgErrorText } from './inbox/tgErrors';
+import { NO_LINK_SOURCE, setBotIdentity } from './botIdentity';
 import { linkStaff, listOpen, requestReply, staffText, teamOutlet } from './requests/telegram';
 import { MAX_LOOK_CAMERAS, lookAt, lookRequest, shotCaption } from './camera/ask';
 import { events } from './orders/store';
@@ -234,7 +236,6 @@ export function createBot(): BotService {
    * Havolasiz kelgan odam (botni qidiruvdan topgan, @nom bilan yozgan): o'rnatishda bitta faol biznes bo'lsa — o'sha klinikaning
    * mijozi. Bir nechta biznes bo'lsa qaysiniki ekani noma'lum — eski javob qoladi
    */
-  const NO_LINK_SOURCE = 'Telegram (havolasiz)';
   const soleBusiness = (): BusinessRow | undefined => {
     const active = businesses.all().filter(x => x.active);
     return active.length === 1 ? active[0] : undefined;
@@ -248,6 +249,15 @@ export function createBot(): BotService {
     const sole = soleBusiness();
     return sole ? leads.fromTelegram(sole.id, String(from.id), [from.first_name, from.last_name].filter(Boolean).join(' ') || null, from.username ?? null, NO_LINK_SOURCE, null) : undefined;
   };
+
+  /** Bot bloklandi yoki blokdan chiqarildi: mijoz kartasi belgilanadi, uning ochiq so'rov kartalari yangilanadi (tugmalar holatga mos) */
+  async function botBlocked(tgUserId: string, blocked: boolean): Promise<void> {
+    for (const lead of leads.setBotBlocked(tgUserId, blocked)) {
+      const biz = businesses.byId(lead.businessId);
+      if (!biz) continue;
+      for (const r of requests.openFor(biz.id, lead.id)) await refreshCards(biz, r.id);
+    }
+  }
 
   async function leadStart(ctx: Context, bizId: string, source = 'Telegram havola') {
     const biz = businesses.byId(bizId);
@@ -490,6 +500,15 @@ export function createBot(): BotService {
     sendArtifacts: async (biz, chat, artifacts) => { for (const x of artifacts) await sendArtifact(biz, chat, x); },
   });
 
+  // ─── Mijoz botni blokladi / blokdan chiqardi ───────────────────────────────
+  // Telegram buni darhol aytadi (my_chat_member). Egasiga alohida xabar yuborilmaydi — ochiq so'rov kartasida «🚫 botni bloklagan»
+  // ko'rinadi va «Mijozga yozish» tugmasi yo'qoladi: egasi bloklangan odamga yozib, inglizcha xatoni ko'rmasin (2026-12-19)
+  bot.on('my_chat_member', async ctx => {
+    const u = ctx.myChatMember;
+    if (u.chat.type !== 'private') return;
+    const status = u.new_chat_member.status;
+    if (status === 'kicked' || status === 'member') await botBlocked(String(u.from.id), status === 'kicked').catch(e => console.error('[bot] blok holati:', (e as Error).message));
+  });
 
   // ─── Xabarlar ──────────────────────────────────────────────────────────────
   bot.on(message('contact'), async ctx => {
@@ -796,10 +815,16 @@ export function createBot(): BotService {
 
   startTelegramBusiness(tg);
   registerSender('bot', {
-    can: (_biz, lead) => lead.botStarted && !!lead.tgUserId,
+    can: (_biz, lead) => lead.botStarted && !lead.botBlockedAt && !!lead.tgUserId,
     async send(_biz, lead, text) {
-      const m = await tg.sendMessage(lead.tgUserId!, text);
-      return `b${m.message_id}`;
+      try {
+        const m = await tg.sendMessage(lead.tgUserId!, text);
+        return `b${m.message_id}`;
+      } catch (e) {
+        // Bloklaganini Telegram oldinroq aytmagan bo'lsa (bot o'chiq turgan) — endi belgilanadi, kartalardan «Mijozga yozish» yo'qoladi
+        if (isBlockedError(e)) await botBlocked(lead.tgUserId!, true);
+        throw new Error(tgErrorText(e, personName(lead)));
+      }
     },
   });
   setTeamOutlet(teamOutlet(tg));
@@ -891,7 +916,10 @@ export function createBot(): BotService {
         void (async () => {
           for (let wait = RETRY_MIN_MS; !stopped; wait = Math.min(wait * 2, RETRY_MAX_MS)) {
             try {
-              username = (await tg.getMe()).username;
+              const me = await tg.getMe();
+              username = me.username;
+              // Yordamchi o'z botini bilsin: egasi «qayerga yozgan?» desa — «nomini ko'rmayman» demasin (2026-12-19)
+              setBotIdentity({ username: me.username, name: me.first_name });
               known();
               await tg.setMyCommands(commandList()).catch(() => {});
               // Ulangan egalarga «Panel» tugmasi (hub manzili o'zgargan yoki masofadan kirish endi yoqilgan bo'lishi mumkin)

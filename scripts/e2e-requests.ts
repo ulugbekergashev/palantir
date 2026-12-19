@@ -19,7 +19,7 @@ import { iso, stamp } from '../src/lib/week';
 import { chatMergeable, namesFit, patientFor, patientHasPhone, phoneVerified, proofFor, samePerson } from '../server/personRules';
 import { cleanDue, daytime, firstRemind } from '../server/requests/timing';
 import { unknownNumber, unsupportedOffer } from '../server/inbox/offerGuard';
-import { CUSTOMER, OWNER, ai, aiServer, igWeb, igWebServer, listen, press, say, sent, shareContact, sleep, tgNames, tgServer, waitFor, type Sent, stopProcess } from './fakes';
+import { CUSTOMER, OWNER, ai, aiServer, blockBot, igWeb, igWebServer, listen, press, say, sent, shareContact, sleep, tgNames, tgServer, waitFor, type Sent, stopProcess } from './fakes';
 import { CRM_LOGIN, crm, crmServer } from './fakeCrm';
 
 const results: boolean[] = [];
@@ -256,6 +256,19 @@ try {
   mark = sent.length;
   press(STAFF, `qm|${reqId}`, card!.id!);
   ok('mijozga yozildi (bot orqali — u oxirgi shu yerda yozgan)', await waitFor('mijozga', () => to(CUSTOMER, mark, "Sizga qo'ng'iroq qildik")));
+  mark = sent.length;
+  blockBot(CUSTOMER, true);
+  const blockedCard = await waitFor('bloklagan', () => edits(STAFF, mark, 'Botni bloklagan').at(-1));
+  ok("mijoz botni bloklasa — kartalarda «Botni bloklagan», «Mijozga yozish» tugmasi yo'qoladi", !!blockedCard && edits(OWNER, mark, 'Botni bloklagan').length > 0
+    && !buttons(blockedCard).some(b => b.callback_data === `qm|${reqId}`), textOf(blockedCard));
+  mark = sent.length;
+  const lateTap = press(STAFF, `qm|${reqId}`, card!.id!);
+  const lateToast = await waitFor('toast', () => sent.slice(mark).find(s => s.method === 'answerCallbackQuery' && s.params.callback_query_id === lateTap));
+  ok("eski kartadagi tugmani bossa — o'zbekcha tushuntirish (Telegram xatosi emas)", !String(lateToast?.params.text ?? '').includes('Forbidden') && !to(CUSTOMER, mark, ''), String(lateToast?.params.text));
+  mark = sent.length;
+  blockBot(CUSTOMER, false);
+  const unblocked = await waitFor('qaytdi', () => edits(STAFF, mark, '1-urinish').at(-1));
+  ok("blokdan chiqarsa — belgi ketadi, tugma qaytadi", !!unblocked && !textOf(unblocked).includes('Botni bloklagan') && buttons(unblocked).some(b => b.callback_data === `qm|${reqId}`), textOf(unblocked));
   mark = sent.length;
   say(STAFF, 'Ertaga 10:00 ga yozildi', card!.id!);
   ok("kartaga «Reply» — natija saqlandi", await waitFor('natija', () => to(STAFF, mark, 'Natija so\'rovga yozildi')) && (await api('/api/requests', { token })).json.requests[0].result?.includes('Ertaga 10:00'));

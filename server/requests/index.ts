@@ -19,6 +19,7 @@ import { settlePerson } from '../people';
 import { requestCards, requests, staff, type StaffRow } from './store';
 import { MAX_ATTEMPTS, MAX_REMINDERS, REPEAT_MIN, RETRY_MIN, cleanDue, daytime as toDaytime, firstRemind as firstAt, isNight as night, later } from './timing';
 import { REQUEST_KIND, requestKind, type RequestKindKey } from '../../src/lib/requests';
+import { NO_LINK_SOURCE } from '../botIdentity';
 
 /** Telegram orqali yuborish (bot): chatga yangi xabar va mavjud xabarni yangilash */
 export interface TeamOutlet {
@@ -85,9 +86,11 @@ export function requestHtml(r: LeadRequest, lead: LeadRow | undefined, head = ''
     : r.attempts ? `\n📵 ${r.attempts}-urinish: ko'tarmadi${r.doneBy ? ` (${esc(r.doneBy)})` : ''}` : '';
   return [
     head,
-    `<b>${KIND_LABEL[r.kind]}</b> · ${SOURCE_LABEL[r.source]}`,
+    `<b>${KIND_LABEL[r.kind]}</b> · ${SOURCE_LABEL[r.source]}${r.source === 'bot' && lead?.source === NO_LINK_SOURCE ? ' (qidiruvdan topgan)' : ''}`,
     // Telefon raqami Telegram'da bosiladigan bo'ladi — telefondan darhol qo'ng'iroq
     `👤 ${esc(who)}${phone ? ` · ${esc(prettyPhone(phone))}` : " · <i>raqam yo'q</i>"}`,
+    // Bloklagan odamga bot yoza olmaydi — egasi bekorga «Mijozga yozish» bosmasin (tugma ham yo'qoladi: reachable)
+    lead?.botBlockedAt && lead.channel === 'bot' ? `🚫 <b>Botni bloklagan</b> — botda unga yozib bo'lmaydi${phone ? '' : ", raqami ham yo'q"}` : '',
     dueLine(r),
     `📝 ${esc(cut(r.summary, 400))}`,
     r.quote ? `<i>«${esc(cut(r.quote, 300))}»</i>` : '',
