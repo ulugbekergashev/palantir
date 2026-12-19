@@ -4,7 +4,7 @@
  * parol chatga yoki faylga qo'lda yozilmaydi.
  */
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Eye, EyeOff, Loader2, Phone, PhoneForwarded, RefreshCw, Smartphone, Waypoints } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Phone, PhoneForwarded, PhoneOff, RefreshCw, Smartphone, Waypoints } from 'lucide-react';
 import { api, type PhoneLine as Line, type TrunkOperator } from '../../data/api';
 import { forwardCodes, type ForwardCode } from '../../lib/forwarding';
 import type { Notify } from '../../components/Artifacts';
@@ -44,6 +44,16 @@ function Status({ line, onLine, notify }: LineProps) {
       notify(t === 'registered' ? 'Raqam ulangan — qo‘ng‘iroq qabul qiladi' : r.line.status.reason ?? r.line.status.note ?? 'Raqam hali ulanmadi', t !== 'registered');
     } catch (e) { notify((e as Error).message, true); } finally { setBusy(false); }
   };
+  // Raqam kerak bo'lmasa (sinovda kiritilgan, operator almashdi) — olib tashlanadi: nazorat endi «raqam ulanmadi» deb bezovta qilmaydi
+  const remove = async () => {
+    if (!window.confirm('Raqam liniyadan uzilsinmi? Bu raqamga qo‘ng‘iroqlar shu kompyuterga kelmaydi. Administrator telefoni va sozlamalar qoladi — raqamni keyin qayta kiritish mumkin.')) return;
+    setBusy(true);
+    try {
+      const r = await api.removePhoneTrunk();
+      onLine(r.line);
+      notify(r.warning ? `Raqam uzildi, lekin telefon xizmatiga yozilmadi: ${r.warning}` : 'Raqam uzildi', !!r.warning);
+    } catch (e) { notify((e as Error).message, true); } finally { setBusy(false); }
+  };
   // C1: exe telefon xizmatini o'rnatmaydi — o'rnatuvchi shu yerdan o'rnatadi (shu kompyuterda — oyna; Hub orqali — oynasiz, so'rovsiz)
   const install = async () => {
     try { const r = await api.installPhone(); notify(installStartedText(r.remote)); } catch (e) { notify((e as Error).message, true); }
@@ -78,11 +88,14 @@ function Status({ line, onLine, notify }: LineProps) {
       {!line.aiLocked && !line.geminiKey && <p role="alert" className="rounded-xl bg-red-500/10 px-3.5 py-2.5 text-[13px] leading-snug text-red-200 sm:col-span-2 xl:col-span-5">Telefonda AI Gemini orqali gapiradi — Gemini kaliti kiritilmagan, qo'ng'iroqlarga AI javob bermaydi (administratorga o'tadi). Kalitni o'rnatuvchi kiritadi.</p>}
       {s.trunk === 'failed' && s.reason && <p role="status" className="rounded-xl bg-amber-400/10 px-3.5 py-2.5 text-[13px] leading-snug text-amber-200 sm:col-span-2 xl:col-span-5">Raqam ulanmadi: {s.reason}</p>}
       {line.trunk && (
-        <div className="flex items-center gap-3 sm:col-span-2 xl:col-span-5">
+        <div className="flex flex-wrap items-center gap-3 sm:col-span-2 xl:col-span-5">
           <button type="button" disabled={busy} onClick={() => { void check(); }} className="flex min-h-10 items-center gap-2 rounded-xl border border-glass/10 px-4 text-[13px] text-[#d9dbe1] hover:bg-glass/5 disabled:opacity-50">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}Raqamni tekshirish
           </button>
           <p className="text-[12px] text-[#7d838f]">Telefon xizmati operatorga hozir qayta ulanib ko'radi (bir necha soniya).</p>
+          <button type="button" disabled={busy} onClick={() => { void remove(); }} className="ml-auto flex min-h-10 items-center gap-2 rounded-xl px-4 text-[13px] text-[#a3a9b5] hover:bg-red-500/10 hover:text-red-200 disabled:opacity-50">
+            <PhoneOff className="h-4 w-4" aria-hidden="true" />Raqamni uzish
+          </button>
         </div>
       )}
     </div>

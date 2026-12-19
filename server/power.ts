@@ -17,8 +17,25 @@ export function asleepFrom(xml: string): boolean | null {
   return id === undefined ? null : SLEEP_EVENTS.has(Number(id));
 }
 
-/** Kompyuter hozir uyqu rejimidami (Windows'dan boshqa joyda yoki aniqlab bo'lmasa — yo'q) */
-export const isAsleep = (): Promise<boolean> => process.platform !== 'win32' ? Promise.resolve(false) : new Promise(ok => {
+export interface PowerState {
+  asleep: boolean;
+  /** Oxirgi uyg'onish vaqti (ms) — eng yangi hodisa uyg'onish bo'lsa; aks holda null */
+  wokeAt: number | null;
+}
+
+/** wevtutil chiqishidan holat: uxlayaptimi va (uyg'oq bo'lsa) qachon uyg'ongan. Hodisa topilmadi — uyg'oq, vaqti noma'lum */
+export function powerFrom(xml: string): PowerState {
+  const asleep = asleepFrom(xml) === true;
+  const time = /<TimeCreated SystemTime=['"]([^'"]+)['"]/.exec(xml)?.[1];
+  const at = time ? Date.parse(time) : NaN;
+  return { asleep, wokeAt: !asleep && asleepFrom(xml) === false && Number.isFinite(at) ? at : null };
+}
+
+/** Kompyuterning hozirgi holati (Windows'dan boshqa joyda yoki aniqlab bo'lmasa — uyg'oq, vaqti noma'lum) */
+export const powerState = (): Promise<PowerState> => process.platform !== 'win32' ? Promise.resolve({ asleep: false, wokeAt: null }) : new Promise(ok => {
   execFile('wevtutil', ['qe', 'System', `/q:${QUERY}`, '/c:1', '/rd:true', '/f:xml'], { timeout: TIMEOUT_MS, windowsHide: true, encoding: 'utf8' },
-    (e, out) => ok(!e && asleepFrom(String(out)) === true));
+    (e, out) => ok(e ? { asleep: false, wokeAt: null } : powerFrom(String(out))));
 });
+
+/** Kompyuter hozir uyqu rejimidami (Windows'dan boshqa joyda yoki aniqlab bo'lmasa — yo'q) */
+export const isAsleep = (): Promise<boolean> => powerState().then(s => s.asleep);

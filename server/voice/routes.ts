@@ -20,7 +20,7 @@ import { phoneCalls } from '../phone/store';
 import { newVoiceKey, voiceKeyOwner } from './agentKey';
 import { readInstallState, startRemoteInstall } from './phoneInstall';
 import { mountOutcalls, setDialer } from './outcalls';
-import { applyLine, canInstallPhone, checkLine, connectZadarma, dialOut, launchPhoneInstall, lineRouting, lineView, newAdminPassword, phoneAiOn, routeNow, saveRouting, saveTrunk, transferNow } from './line';
+import { applyLine, canInstallPhone, checkLine, connectZadarma, dialOut, launchPhoneInstall, lineRouting, lineView, newAdminPassword, phoneAiOn, removeTrunk, routeNow, saveRouting, saveTrunk, transferNow } from './line';
 import { adoptVoiceKey } from './serviceEnv';
 import { LINE_CALL_WINDOW_MS, markLineCall } from './lineCalls';
 import { ZadarmaError } from './zadarma';
@@ -210,6 +210,11 @@ export function mountVoice(app: Express, { asBiz, bad, fromThisPc }: Deps): void
     if (!p.success) return bad(res, p.error);
     const { password, auth, operator, ...trunk } = p.data;
     try { saveTrunk(biz, trunk, password || null, auth, operator); } catch (e) { return res.status(400).json({ error: (e as Error).message }); }
+    await applied(res, biz);
+  }));
+  // «Raqamni uzish»: shahar raqami olib tashlanadi (administrator telefoni va yo'naltirish qoladi)
+  app.delete('/api/phone/line/trunk', asBiz(async (_req, res, biz) => {
+    try { removeTrunk(biz); } catch (e) { return res.status(400).json({ error: (e as Error).message }); }
     await applied(res, biz);
   }));
   // Zadarma: faqat API kalitlari — raqam, SIP va yo'naltirishni dastur o'zi sozlaydi

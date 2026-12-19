@@ -47,6 +47,12 @@ fi
 chown asterisk:asterisk "$DEST"/pjsip_*.conf "$DEST/extensions_palantir.conf"
 rm -f "$DEST/extensions_cerebro.conf" # eski nom: endi o'qilmaydi
 
+# Kompyuter uxlab-uyg'onganda operator bilan TLS/TCP ulanish o'lik qoladi; Linux buni standart bo'yicha ~15 daqiqada payqaydi va
+# shuncha vaqt raqam ro'yxatdan o'tmaydi (2026-12-19, Zadarma: 8:37 uyg'ondi → 8:52 qayta ulandi). 8 urinish — 1,5–2,5 daqiqa.
+# WSL1 (Windows 10) ruxsat bermasa — jim o'tadi
+if [ -d /etc/sysctl.d ]; then printf 'net.ipv4.tcp_retries2 = 8\n' > /etc/sysctl.d/90-palantir-telefon.conf; fi
+sysctl -q -w net.ipv4.tcp_retries2=8 >/dev/null 2>&1 || true
+
 # «reload» — qo'ng'iroqlarni uzmasdan qayta yuklash (panel shunday chaqiradi); argumentsiz — to'liq qayta ishga tushirish.
 # systemd yo'q (WSL1 — Windows 10): Asterisk'ni sip_live.py yoqadi; bu yerda — to'g'ridan-to'g'ri
 running() { asterisk -rx 'core show version' >/dev/null 2>&1; }

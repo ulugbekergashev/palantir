@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { connections, type BusinessRow } from '../db';
 import { env } from '../env';
 import { moduleAllowed } from '../hubAccess';
-import { isAsleep } from '../power';
+import { powerState, type PowerState } from '../power';
 import { open, seal } from '../secret';
 
 import { readInstallState, type InstallState } from './phoneInstall';
@@ -177,6 +177,19 @@ const operatorOf = (a: Record<string, string>): LineOperator => a.operator === '
 export const ASLEEP = "kompyuter uyqu rejimiga o'tgan — u uyg'onguncha qo'ng'iroqlar qabul qilinmaydi. "
   + "Telefon liniyasi turgan kompyuter uxlamasligi kerak: Windows Sozlamalari → Quvvat (Power) → uyqu «Hech qachon» — tokdan ham, batareyadan ham";
 
+/**
+ * Uyg'ongandan keyin shuncha vaqt liniya muammosi aytilmaydi: WSL qaytib turadi, operator bilan eski TLS/TCP ulanish o'lik qolgan bo'ladi
+ * va raqam qayta ro'yxatdan o'tguncha vaqt ketadi (2026-12-19: 8:37 uyg'ondi → 8:52 Zadarma qayta ulandi; egasi «raqam ulanmadi →
+ * yana ishlayapti» xabarlarini oldi). Undan keyin ham davom etsa — odatdagidek aytiladi
+ */
+export const WAKE_GRACE_MS = 20 * 60_000;
+
+/** Topilgan liniya muammosi uyqu hisobga olinganda: uxlayapti — uyqu sababi; endigina uyg'ongan — hali muammo emas */
+export function afterSleep(found: string, power: PowerState, now: number): string | null {
+  if (power.asleep) return ASLEEP;
+  return power.wokeAt !== null && now - power.wokeAt >= 0 && now - power.wokeAt < WAKE_GRACE_MS ? null : found;
+}
+
 export const GEMINI_MISSING ="Gemini kaliti kiritilmagan — telefonda AI javob bermaydi, qo'ng'iroqlar administratorga o'tadi. Kalitni o'rnatuvchi kiritadi (ulash ustasi → «Kalitlar»)";
 
 const ZADARMA_CHECK_MS = Number(process.env.ZADARMA_CHECK_MS) || 3_600_000;
@@ -196,7 +209,7 @@ export async function lineChecks(bizId: string, now = Date.now()): Promise<{ key
   // Kalitsiz AI ovoz xizmati ham «to'xtagan» ko'rinadi — egasiga asl sababi aytiladi.
   // Kompyuter uxlab qolgan bo'lsa — «qayta yoqing» emas, asl sababi: uyqu (WSL to'xtagan, server/power.ts)
   const found = env.geminiKey ? lineProblemOf(await lineStatus(authOf(a))) : GEMINI_MISSING;
-  const problem = found && found !== GEMINI_MISSING && await isAsleep() ? ASLEEP : found;
+  const problem = found && found !== GEMINI_MISSING ? afterSleep(found, await powerState(), now) : found;
   const out = [{ key: 'phone_line', label: 'Telefon liniyasi', problem }];
   const keys = zadarmaKeysOf(bizId);
   if (a.provider === 'zadarma' && keys && a.number) {
@@ -313,6 +326,22 @@ export function saveTrunk(biz: BusinessRow, given: LineTrunk, password: string |
   const account = { host: t.host, port: String(t.port), login: t.login, number: t.number, provider: 'manual', auth, operator };
   connections.save(biz.id, KIND, seal(JSON.stringify(pass ? { ...rest, password: pass } : rest)), account, cur?.meta ?? {});
   writeTrunkConf(t, pass);
+}
+
+/** Asterisk'dagi shahar raqami sozlamasi o'rniga — bo'sh (install.sh uni o'rnatadi va eski ro'yxatdan o'tish to'xtaydi) */
+export const NO_TRUNK_CONF = "; Shahar raqami uzilgan (panel → Sozlamalar → Telefon liniyasi → «Raqamni uzish»)\n";
+
+/**
+ * «Raqamni uzish»: shahar raqami liniyadan olinadi — Asterisk operatorga ulanmaydi, nazorat «raqam ulanmadi» demaydi. Administrator
+ * telefoni (paroli) va kim javob berishi qoladi: raqam qayta kiritilsa avvalgidek ishlaydi. Ilgari raqamni olib tashlashning yo'li
+ * yo'q edi — sinovda kiritilib unutilgan raqam egasini har uxlab-uyg'onishda bezovta qildi (2026-12-19)
+ */
+export function removeTrunk(biz: BusinessRow): void {
+  const cur = connections.get(biz.id, KIND);
+  if (!cur?.account.host) throw new Error('Raqam ulanmagan');
+  const { admin } = secretsOf(biz.id);
+  connections.save(biz.id, KIND, seal(JSON.stringify(admin ? { admin } : {})), {}, cur.meta);
+  if (ENABLED) writeFileSync(join(DIR, 'pjsip_shahar.conf'), NO_TRUNK_CONF, { mode: 0o600 });
 }
 
 /**

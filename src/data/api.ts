@@ -259,6 +259,7 @@ export const api = {
   /** remote — Hub orqali ochilgan panel: oynasiz, administrator so'rovisiz (Windows vazifasi) */
   installPhone: () => call<{ started: boolean; remote?: boolean }>('/phone/install', { method: 'POST', body: {} }),
   checkPhoneLine: () => call<{ line: PhoneLine }>('/phone/line/check', { body: {} }),
+  removePhoneTrunk: () => call<{ line: PhoneLine; warning: string | null }>('/phone/line/trunk', { method: 'DELETE' }),
   connectZadarma: (z: { key: string; secret: string; number?: string }) => call<{ line: PhoneLine; warning: string | null; zadarma: { number: string; balance: number; currency: string; channels: number | null } }>('/phone/line/zadarma', { body: z }),
   savePhoneRouting: (r: PhoneLine['routing']) => call<{ line: PhoneLine }>('/phone/line/routing', { method: 'PUT', body: r }),
   newAdminPhone: () => call<{ line: PhoneLine; warning: string | null }>('/phone/line/admin', { body: {} }),

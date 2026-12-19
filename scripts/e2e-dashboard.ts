@@ -278,6 +278,8 @@ try {
 
   console.log('\n# Kanallar nazorati');
   const toOwnerAfter = (m: number, needle: string) => sent.slice(m).find(s => s.method === 'sendMessage' && Number(s.params.chat_id) === OWNER && String(s.params.text ?? '').includes(needle));
+  // Tiklanganda yangi xabar emas — o'sha ogohlantirish «tiklandi» bo'lib o'zgaradi (2026-12-19: bitta voqea — bitta xabar)
+  const ownerEditAfter = (m: number, needle: string) => sent.slice(m).find(s => s.method === 'editMessageText' && Number(s.params.chat_id) === OWNER && String(s.params.text ?? '').includes(needle));
   let m0 = sent.length;
   await sleep(2500);
   ok('hammasi joyida — egasiga ogohlantirish yo\'q', !toOwnerAfter(m0, '⚠️'));
@@ -289,7 +291,9 @@ try {
   ok('takrorlanmaydi (bir marta)', sent.slice(m0).filter(s => String(s.params.text ?? '').includes('⚠️ <b>DentaCRM</b>')).length === 1);
   crm.rejectAll = false;
   m0 = sent.length;
-  ok('tiklandi — «✅ DentaCRM yana ishlayapti»', await waitFor('CRM tiklandi', () => toOwnerAfter(m0, '✅ <b>DentaCRM</b> yana ishlayapti'), 15_000));
+  const back = await waitFor('CRM tiklandi', () => ownerEditAfter(m0, '✅ <b>DentaCRM</b> — '), 15_000);
+  ok("tiklandi — ogohlantirish xabari «✅ DentaCRM — … tiklandi» bo'lib o'zgardi, yangi xabar yuborilmadi",
+    !!back && String(back.params.text).includes('tiklandi') && !toOwnerAfter(m0, '✅ <b>DentaCRM</b>'), String(back?.params.text ?? ''));
   const db2 = new DatabaseSync(join(dataDir, 'palantir.db'));
   db2.exec('PRAGMA busy_timeout = 5000');
   db2.prepare("INSERT INTO cameras (id, business_id, name, zones, created_at, last_seen_at, stream_host) VALUES ('cam1', ?, 'Kassa', '[]', ?, ?, '192.168.1.64')")
@@ -308,7 +312,7 @@ try {
   ai.reject = false;
   m0 = sent.length;
   say(OWNER, 'Salom');
-  ok("AI yana javob berdi — «✅ Claude (AI) yana ishlayapti»", !!(await waitFor('AI tiklandi', () => toOwnerAfter(m0, '✅ <b>Claude (AI)</b> yana ishlayapti'), 15_000)));
+  ok("AI yana javob berdi — ogohlantirish «✅ Claude (AI) — … tiklandi» bo'lib o'zgardi", !!(await waitFor('AI tiklandi', () => ownerEditAfter(m0, '✅ <b>Claude (AI)</b> — '), 15_000)));
 } catch (e) {
   console.error(e);
   results.push(false);

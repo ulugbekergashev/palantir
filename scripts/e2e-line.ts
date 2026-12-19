@@ -256,4 +256,17 @@ export async function lineApiTests(h: Harness): Promise<void> {
   const z2 = await zadarma(ZADARMA);
   ok("zadarma: qayta ulash — yangi SIP ochilmaydi, faqat paroli yangilanadi", z2.status === 200 && zadarmaState.created === 1 && z2.json.line?.trunk?.login === sip && !!sip && zadarmaState.passwords[sip] !== firstPass);
   ok("zadarma: begona biznes ko'rmaydi", (await api('/api/phone/line', { token: otherToken })).json.line?.trunk === null);
+
+  // «Raqamni uzish» (2026-12-19): sinovda kiritilib unutilgan raqam egasini har uxlab-uyg'onishda bezovta qilardi, olib tashlash yo'li yo'q edi
+  console.log('\n# Telefon liniyasi: raqamni uzish');
+  const adminPass = (await api('/api/phone/line', { token })).json.line?.admin?.password as string | null;
+  ok('uzish: kirishsiz — 401', (await api('/api/phone/line/trunk', { method: 'DELETE' })).status === 401);
+  const foreign = await api('/api/phone/line/trunk', { method: 'DELETE', token: otherToken });
+  ok("uzish: begona biznesda raqam yo'q — 400, bu biznesning raqamiga tegilmadi",
+    foreign.status === 400 && (await api('/api/phone/line', { token })).json.line?.trunk?.host === 'sip.zadarma.com', JSON.stringify(foreign.json));
+  const removed = await api('/api/phone/line/trunk', { method: 'DELETE', token });
+  ok("uzish: raqam olib tashlandi, administrator telefoni paroli qoldi",
+    removed.status === 200 && removed.json.line?.trunk === null && removed.json.line.provider === null && !!adminPass && removed.json.line.admin?.password === adminPass,
+    JSON.stringify(removed.json).slice(0, 300));
+  ok('uzish: qayta bosilsa — «Raqam ulanmagan»', (await api('/api/phone/line/trunk', { method: 'DELETE', token })).json.error === 'Raqam ulanmagan');
 }

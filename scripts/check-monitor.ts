@@ -6,9 +6,10 @@
 import './isolate';
 import assert from 'node:assert/strict';
 
-const { notifyDue } = await import('../server/monitor');
+const { notifyDue, recoveredHtml } = await import('../server/monitor');
 const { voiceProblemFrom } = await import('../server/voice/health');
-const { asleepFrom } = await import('../server/power');
+const { asleepFrom, powerFrom } = await import('../server/power');
+const { ASLEEP, WAKE_GRACE_MS, afterSleep } = await import('../server/voice/line');
 
 let failed = 0;
 function check(name: string, fn: () => void): void {
@@ -53,6 +54,28 @@ check('506 (Modern Standby) va 42 (uyqu) — uxlayapti', () => { assert.equal(as
 check('507 va 107 (uyg\'ondi) — uyg\'oq', () => { assert.equal(asleepFrom(ev(507)), false); assert.equal(asleepFrom(ev(107)), false); });
 check('eng yangisi birinchi turadi — o\'shanga qaraladi', () => assert.equal(asleepFrom(ev(507) + ev(506)), false));
 check("hodisa yo'q — noma'lum", () => assert.equal(asleepFrom(''), null));
+
+console.log("\n# Uyg'ongandan keyin: raqam qayta ulanguncha egasi bezovta qilinmaydi (2026-12-19: 8:37 uyg'ondi, 8:43 «raqam ulanmadi»)");
+{
+  const woke = Date.parse('2026-12-19T03:37:09Z');
+  const RAQAM = "raqam ulanmadi: operator serveri javob bermayapti";
+  const xml = (id: number, time: string) => `<Event><System><EventID>${id}</EventID><TimeCreated SystemTime='${time}'/></System></Event>`;
+  check("jurnaldan uyg'onish vaqti o'qiladi (Windows 7 xonali kasr bilan)", () => {
+    assert.deepEqual(powerFrom(xml(507, '2026-12-19T03:37:09.1234567Z')), { asleep: false, wokeAt: Date.parse('2026-12-19T03:37:09.123Z') });
+  });
+  check("uxlayapti — uyg'onish vaqti yo'q", () => assert.deepEqual(powerFrom(xml(506, '2026-12-19T03:07:35.0Z')), { asleep: true, wokeAt: null }));
+  check("hodisa yo'q — uyg'oq, vaqti noma'lum", () => assert.deepEqual(powerFrom(''), { asleep: false, wokeAt: null }));
+  check('uxlayapti — sababi uyqu', () => assert.equal(afterSleep(RAQAM, { asleep: true, wokeAt: null }, woke), ASLEEP));
+  check("6 daqiqa oldin uyg'ongan — hali muammo emas", () => assert.equal(afterSleep(RAQAM, { asleep: false, wokeAt: woke }, woke + 6 * 60_000), null));
+  check("20 daqiqadan keyin ham davom etyapti — aytiladi", () => assert.equal(afterSleep(RAQAM, { asleep: false, wokeAt: woke }, woke + WAKE_GRACE_MS + 1), RAQAM));
+  check("uyg'onish vaqti noma'lum — odatdagidek", () => assert.equal(afterSleep(RAQAM, { asleep: false, wokeAt: null }, woke), RAQAM));
+}
+
+console.log('\n# Tiklandi — yangi xabar emas, o\'sha ogohlantirish o\'zgaradi');
+check('kanal nomi, vaqti va avvalgi muammo (chizilgan) — bitta xabarda', () => {
+  const t = recoveredHtml('Telefon liniyasi', 'raqam <ulanmadi>', new Date(2026, 11, 19, 8, 53).getTime());
+  assert.equal(t, '✅ <b>Telefon liniyasi</b> — 08:53 da tiklandi.\n<s>raqam &lt;ulanmadi&gt;</s>');
+});
 
 console.log('\n# Ovozli AI (Gemini Live) salomatligi');
 {

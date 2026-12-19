@@ -1,15 +1,15 @@
 /**
  * Kanallar nazorati: har daqiqada har bir biznesning ulanishlari tekshiriladi — kompyuter diski, DentaCRM (bitta yengil so'rov bilan), rasmiy Instagram
- * va Palantir Hub, MicroSIP, telefon liniyasi va Zadarma hisobi, IP kameralar. Muammo GRACE dan uzoq davom etsa — egasiga bir marta xabar; tiklansa — «yana ishlayapti».
+ * va Palantir Hub, MicroSIP, telefon liniyasi va Zadarma hisobi, IP kameralar. Muammo GRACE dan uzoq davom etsa — egasiga bir marta xabar; tiklansa — o'sha xabar «tiklandi» bo'lib o'zgaradi (yangi xabar yo'q).
  * Bir lahzalik uzilish bezovta qilmaydi. Brauzerdagi Instagram va shaxsiy Telegram o'zlari xabar beradi — bu yerda takrorlanmaydi.
  */
-import { iso } from '../src/lib/week';
+import { iso, stamp } from '../src/lib/week';
 import { businesses, cameras, connections, sql, type BusinessRow } from './db';
 import { aiProblem } from './claude';
 import { crmConnected, crmStatus, withCrm } from './crm/index';
 import { diskProblem } from './disk';
 import { env } from './env';
-import { notifyOwner } from './inbox/core';
+import { editOwner, notifyOwner } from './inbox/core';
 import { hubProblem } from './inbox/instagramApi';
 import { adsTokenProblem } from './ads/hubConnect';
 import { phoneProblem } from './phone/index';
@@ -21,6 +21,8 @@ sql.exec(`CREATE TABLE IF NOT EXISTS channel_health (
   business_id TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL, problem TEXT NOT NULL, since TEXT NOT NULL, notified_at TEXT,
   PRIMARY KEY (business_id, key)
 )`);
+// Egasiga ketgan ogohlantirish xabari: tiklanganda yangi «✅ yana ishlayapti» yuborilmaydi — o'sha xabar «tiklandi» bo'lib o'zgaradi
+sql.ensureColumns('channel_health', { message_id: 'INTEGER' });
 
 // Egasiga oxirgi marta nima aytilgani — muammo tiklanib, holati o'chirilgandan keyin ham eslab qolinadi (takrorni sekinlatish uchun)
 sql.exec(`CREATE TABLE IF NOT EXISTS channel_notice (
@@ -70,7 +72,7 @@ async function checks(biz: BusinessRow, now: number, disk: string | null): Promi
   return out;
 }
 
-interface State { key: string; label: string; problem: string; since: string; notifiedAt: string | null }
+interface State { key: string; label: string; problem: string; since: string; notifiedAt: string | null; messageId: number | null }
 
 /**
  * Egasiga aytish vaqti keldimi: muammo kutish vaqtidan (GRACE) uzoq davom etgan, hali aytilmagan va hozir kunduz (REQUEST_HOURS —
@@ -83,10 +85,18 @@ export function notifyDue(s: { since: string; notifiedAt: string | null; problem
   const repeat = !!last && last.problem === s.problem && now - Date.parse(last.at) < REPEAT_WINDOW_MS;
   return !s.notifiedAt && now - Date.parse(s.since) >= (repeat ? REPEAT_GRACE_MS : GRACE_MS) && !isNight(new Date(now), hours);
 }
+const warningHtml = (label: string, problem: string) => `⚠️ <b>${esc(label)}</b>: ${esc(problem)}\n<i>Panel → Ulanishlar. Tiklanganda shu xabarda aytaman.</i>`;
+/**
+ * Tiklanganda ogohlantirish xabari shunday o'zgaradi: bitta voqea — bitta xabar. Ilgari «⚠️ uzildi» va «✅ yana ishlayapti» ikki alohida
+ * xabar edi; noutbuk uxlab-uyg'onganda ertalab to'rttasi ketma-ket kelardi (2026-12-19, egasi bezor bo'ldi)
+ */
+export const recoveredHtml = (label: string, problem: string, now: number) =>
+  `✅ <b>${esc(label)}</b> — ${stamp(new Date(now)).slice(11)} da tiklandi.\n<s>${esc(problem)}</s>`;
+
 const lastNotice = (bizId: string, key: string) => sql.one('SELECT problem, at FROM channel_notice WHERE business_id = ? AND key = ?',
   r => ({ problem: String(r.problem), at: String(r.at) }), bizId, key);
 const stateOf = (bizId: string) => sql.many('SELECT * FROM channel_health WHERE business_id = ?',
-  (r): State => ({ key: String(r.key), label: String(r.label), problem: String(r.problem), since: String(r.since), notifiedAt: sql.str(r.notified_at) }), bizId);
+  (r): State => ({ key: String(r.key), label: String(r.label), problem: String(r.problem), since: String(r.since), notifiedAt: sql.str(r.notified_at), messageId: sql.num(r.message_id) }), bizId);
 
 export async function monitorOnce(now = Date.now()): Promise<void> {
   // Bitta kompyuter — bitta disk: har tekshiruvda bir marta o'lchanadi, har biznes egasiga o'z kanallari qatorida aytiladi
@@ -101,7 +111,7 @@ export async function monitorOnce(now = Date.now()): Promise<void> {
       if (!c.problem) {
         if (!was) continue;
         sql.run('DELETE FROM channel_health WHERE business_id = ? AND key = ?', biz.id, c.key);
-        if (was.notifiedAt) await notifyOwner(biz, `✅ <b>${esc(c.label)}</b> yana ishlayapti.`).catch(() => null);
+        if (was.notifiedAt) await recovered(biz, was, now);
         continue;
       }
       if (!was) {
@@ -110,10 +120,10 @@ export async function monitorOnce(now = Date.now()): Promise<void> {
       }
       // Holatdagi matn birinchi ko'rilgandagisi; takrorni hozirgi matn bo'yicha solishtiramiz (masalan, «javob bermayapti» → «uyquda»)
       if (notifyDue({ ...was, problem: c.problem }, now, env.requestHours, lastNotice(biz.id, c.key) ?? null)) {
-        const sent = await notifyOwner(biz, `⚠️ <b>${esc(c.label)}</b>: ${esc(c.problem)}\n<i>Panel → Ulanishlar. Tiklanganda yana aytaman.</i>`).catch(() => null);
+        const sent = await notifyOwner(biz, warningHtml(c.label, c.problem)).catch(() => null);
         if (sent !== null) {
           const at = new Date(now).toISOString();
-          sql.run('UPDATE channel_health SET notified_at = ?, problem = ? WHERE business_id = ? AND key = ?', at, c.problem, biz.id, c.key);
+          sql.run('UPDATE channel_health SET notified_at = ?, problem = ?, message_id = ? WHERE business_id = ? AND key = ?', at, c.problem, sent, biz.id, c.key);
           sql.run('INSERT INTO channel_notice (business_id, key, problem, at) VALUES (?, ?, ?, ?) ON CONFLICT (business_id, key) DO UPDATE SET problem = excluded.problem, at = excluded.at',
             biz.id, c.key, c.problem, at);
         }
@@ -122,6 +132,16 @@ export async function monitorOnce(now = Date.now()): Promise<void> {
     // Endi tekshirilmaydigan kanallar (uzilgan, kamera o'chirilgan) — holati tashlanadi
     for (const gone of prev.values()) sql.run('DELETE FROM channel_health WHERE business_id = ? AND key = ?', biz.id, gone.key);
   }
+}
+
+/** Tiklandi: egasiga ketgan ogohlantirish xabari o'zgaradi; xabari yo'q (eski yozuv) yoki o'zgartirib bo'lmasa — yangi qisqa xabar */
+async function recovered(biz: BusinessRow, was: State, now: number): Promise<void> {
+  const html = recoveredHtml(was.label, was.problem, now);
+  if (was.messageId) {
+    const edited = await editOwner(biz, was.messageId, html).then(() => true, () => false);
+    if (edited) return;
+  }
+  await notifyOwner(biz, html).catch(() => null);
 }
 
 /** Ochiq muammolar (panel uchun): qaysi kanal, nima, qachondan beri */
