@@ -87,6 +87,8 @@ export const env = {
   recordingsKeepDays: process.env.RECORDINGS_KEEP_DAYS && Number.isFinite(Number(process.env.RECORDINGS_KEEP_DAYS)) ? Number(process.env.RECORDINGS_KEEP_DAYS) : 90,
   /** Ma'lumotlar diskida shundan kam bo'sh joy qolsa (MB) — egasiga aytiladi */
   diskMinFreeMb: Number(process.env.DISK_MIN_FREE_MB) || 2048,
+  /** Shundan kam qolsa (MB) — xavfli: egasiga yana bir marta, qattiqroq aytiladi (baza yozolmay qolishiga oz qolgan) */
+  diskCriticalMb: Number(process.env.DISK_CRITICAL_MB) || 512,
   /**
    * Yangilashdan oldingi sinov (scripts/update.mjs): baza nusxasida faqat panel va baza ko'tariladi — bot, kanallar, jadval,
    * kameralar va tashqi xizmatlar yoqilmaydi

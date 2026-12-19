@@ -6,7 +6,8 @@
 import './isolate';
 import assert from 'node:assert/strict';
 
-const { notifyDue, recoveredHtml } = await import('../server/monitor');
+const { escalateDue, notifyDue, recoveredHtml } = await import('../server/monitor');
+const { diskState } = await import('../server/disk');
 const { voiceProblemFrom } = await import('../server/voice/health');
 const { asleepFrom, powerFrom } = await import('../server/power');
 const { ASLEEP, WAKE_GRACE_MS, afterSleep } = await import('../server/voice/line');
@@ -76,6 +77,22 @@ check('kanal nomi, vaqti va avvalgi muammo (chizilgan) — bitta xabarda', () =>
   const t = recoveredHtml('Telefon liniyasi', 'raqam <ulanmadi>', new Date(2026, 11, 19, 8, 53).getTime());
   assert.equal(t, '✅ <b>Telefon liniyasi</b> — 08:53 da tiklandi.\n<s>raqam &lt;ulanmadi&gt;</s>');
 });
+
+console.log("\n# Muammo og'irlashdi — yana bir marta aytiladi (disk deyarli to'ldi)");
+{
+  const told = { notifiedAt: new Date(at(9)).toISOString(), severity: 0 };
+  check("aytilgan «2 GB qoldi» → endi xavfli: kunduzi yana aytiladi", () => assert.equal(escalateDue(told, 1, at(12), HOURS), true));
+  check("tunda og'irlashsa — kutadi (ertalab aytiladi)", () => assert.equal(escalateDue(told, 1, at(23), HOURS), false));
+  check("xavfli daraja allaqachon aytilgan — chegara atrofida tebransa ham takrorlanmaydi", () => assert.equal(escalateDue({ ...told, severity: 1 }, 1, at(12), HOURS), false));
+  check("hali umuman aytilmagan — og'irlik bo'yicha emas, odatdagi kutish bilan", () => assert.equal(escalateDue({ notifiedAt: null, severity: 0 }, 1, at(12), HOURS), false));
+  const BIG = Number.MAX_SAFE_INTEGER;
+  check("disk: joy yetarli — muammo yo'q", () => assert.deepEqual(diskState('.', 1, 1), { problem: null, severe: false }));
+  check("disk: chegaradan kam — ogohlantirish", () => { const d = diskState('.', BIG, 1); assert.ok(!d.severe && /^bo'sh joy \d+ MB qoldi/.test(d.problem ?? ''), String(d.problem)); });
+  check("disk: xavfli chegaradan kam — «atigi», baza saqlay olmasligi aytiladi", () => {
+    const d = diskState('.', BIG, BIG);
+    assert.ok(d.severe && d.problem?.includes('atigi') && d.problem.includes('saqlay olmaydi'), String(d.problem));
+  });
+}
 
 console.log('\n# Ovozli AI (Gemini Live) salomatligi');
 {

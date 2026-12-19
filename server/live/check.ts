@@ -63,7 +63,7 @@ async function measured(p: Probe): Promise<LiveCheck[]> {
 // ─── Kanallar ────────────────────────────────────────────────────────────────
 
 async function disk(): Promise<Outcome> {
-  const problem = diskProblem(env.dataDir, env.diskMinFreeMb);
+  const problem = diskProblem(env.dataDir, env.diskMinFreeMb, env.diskCriticalMb);
   const free = freeMb(env.dataDir);
   if (problem) return fail(problem);
   return ok(free === null ? "bo'sh joy o'lchanmadi" : `${(free / 1024).toFixed(1)} GB bo'sh`);
