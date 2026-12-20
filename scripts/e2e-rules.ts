@@ -1,8 +1,10 @@
 /**
  * Gapdan qoida — to'liq yo'l (haqiqiy server, soxta Telegram va model): egasi gapiradi → karta tugmalari bilan → «Ha» → qoida ishlaydi.
- * Telegram tugmasi, og'zaki «ha», panel, begona biznes, yo'q ma'lumot va «faqat gap bo'lsa yoz». Mayda qoidalar — check-rules.ts da.
+ * Telegram tugmasi, og'zaki «ha», panel, begona biznes, yo'q ma'lumot, «faqat gap bo'lsa yoz»; shartli qoida o'zi ishlaydi (kod xabari va xodim
+ * ishi), tarix va qaytarish. Mayda qoidalar — check-rules.ts va check-signals.ts da.
  */
-import type { AgentOrder, Artifact, RuleDraft } from '../src/types';
+import type { AgentOrder, Artifact, RuleDraft, RuleHistoryItem } from '../src/types';
+import { stamp } from '../src/lib/week';
 import type { Harness } from './e2e-crm';
 import { OWNER, ai, press, say, sent, waitFor, type Sent } from './fakes';
 
@@ -118,6 +120,49 @@ export async function ruleApiTests(h: Harness): Promise<void> {
     const told = await waitFor('kechikkan vazifa xabari', () => toOwner(mark, s => textOf(s).includes('2 ta vazifa kechikkan')));
     ok("gap bo'lmasa — egasiga hech narsa bormaydi, suhbatga ham yozilmaydi; gap bo'lsa — xabar boradi", silent.status === 200 && String(silent.json.result).includes("aytadigan narsa yo'q") && loud.status === 200 && !!told
       && !sent.slice(mark).some(s => textOf(s).includes('JIM')) && ((await api('/api/chat', { token })).json.entries as unknown[]).length === Math.min(100, logSize + 2), JSON.stringify(silent.json));
+
+    console.log("\n# Shartli qoida: gapdan boshlab o'zi ishlagunicha");
+    const ago = (hours: number) => stamp(new Date(Date.now() - hours * 3_600_000));
+    const late = { employee: 'yordamchi', kind: 'silence', silent: 'task', minutes: 60, any_time: true, rule: "Vazifa muddatidan bir soat o'tib ham bajarilmasa ayt", summary: "Vazifa muddatidan 1 soat o'tsa yozaman", needs: ['tasks'] };
+    mark = sent.length;
+    scripted('propose_rule', late);
+    say(OWNER, "Vazifa muddatidan bir soat o'tib ketsa menga ayt");
+    const lateCard = await waitFor('shartli qoida kartasi', () => toOwner(mark, s => buttons(s).some(b => b.callback_data?.startsWith('yq|'))));
+    ok("kartada shart odam tilida va kecha-yu kunduz ishlashi yozilgan", textOf(lateCard).includes("vazifa muddatidan 1 soat o'tib ham bajarilmasa") && textOf(lateCard).includes('kecha-yu kunduz'), textOf(lateCard));
+    const bank = (await api('/api/tasks', { token, body: { title: 'Bankka <b>hujjat</b>', dueAt: ago(2) } })).json.task;
+    press(OWNER, buttons(lateCard)[0].callback_data!, lateCard!.id!);
+    const asks = ai.requests.length;
+    const alert = await waitFor('kechikkan vazifa — kod xabari', () => toOwner(mark, s => textOf(s).includes('Vazifa bajarilmadi')));
+    ok("yoqilgach o'zi ishladi: nima bo'lgani va qaysi qoida — AI'siz; begona tegi zararsiz", textOf(alert).includes('Bankka &lt;b&gt;hujjat&lt;/b&gt;') && textOf(alert).includes('Qoida: ') && alert?.params.parse_mode === 'HTML' && ai.requests.length === asks, textOf(alert));
+    const lateRule = (await list()).find(o => o.spec.kind === 'silence')!;
+    const tried = await api(`/api/orders/${lateRule.id}/run`, { token, body: {} });
+    ok("«Hozir tekshirish» — hozirgi holat", tried.status === 200 && String(tried.json.result).includes('Bankka'), JSON.stringify(tried.json));
+
+    speaks("Bitta vazifa kechikkan, so'rov ochdim.");
+    const acting = await api('/api/orders', { token, body: { member: 'yordamchi', text: "Vazifa kechiksa sababini so'rab so'rov och", spec: { ...lateRule.spec, minutes: 30, act: true }, summary: "Vazifa kechiksa so'rov ochaman" } });
+    const acted = await waitFor('xodim ishining natijasi', () => toOwner(mark, s => textOf(s).includes('Bitta vazifa kechikkan')));
+    const prompt = JSON.stringify(ai.requests.filter(q => JSON.stringify(q.messages.at(-1)).includes('Egasining qoidasi ishladi')).at(-1)?.messages.at(-1));
+    ok("xodim bajaradigan qoida: unga id boradi, vazifa matni bormaydi; natijasi egasida", acting.status === 200 && !!acted && prompt.includes(bank.id) && !prompt.includes('Bankka'), prompt);
+    ok("pul o'tkazadigan qoida panelda ham saqlanmaydi", (await api('/api/orders', { token, body: { member: 'yordamchi', text: "Kechiksa qarz pulini o'tkazib yubor", spec: lateRule.spec, summary: 'x x x' } })).status === 400);
+    await api(`/api/tasks/${bank.id}`, { method: 'PATCH', token, body: { status: 'done' } });
+
+    console.log('\n# Qoidalar tarixi');
+    mark = sent.length;
+    scripted('propose_rule', { ...late, minutes: 180, summary: "Vazifa muddatidan 3 soat o'tsa yozaman", replaces: lateRule.id });
+    say(OWNER, 'Bir soat emas, 3 soatdan keyin ayt');
+    const changeCard = await waitFor("o'zgartirish kartasi", () => toOwner(mark, s => buttons(s).some(b => b.callback_data?.startsWith('yq|'))));
+    press(OWNER, buttons(changeCard)[0].callback_data!, changeCard!.id!);
+    await waitFor("o'zgartirish kartasi yopildi", () => sent.slice(mark).find(s => s.method === 'editMessageText' && Number(s.params.message_id) === changeCard!.id && textOf(s).includes('Yoqildi')));
+    const after = (await list()).find(o => o.id === lateRule.id);
+    ok("o'zgartirish — o'sha qoidaning o'zida (id bir xil), yangi muddat bilan", after?.spec.kind === 'silence' && after.spec.minutes === 180, JSON.stringify(after));
+    await api(`/api/orders/${lateRule.id}`, { method: 'DELETE', token });
+    const past = async (t = token) => ((await api('/api/orders/history?member=yordamchi', { token: t })).json.items ?? []) as RuleHistoryItem[];
+    const [gone, changed, born] = (await past()).filter(i => i.orderId === lateRule.id);
+    ok("tarix: yaratildi va o'zgardi (Telegram), o'chirildi (panel) — kim va oldin nima edi", gone?.action === 'deleted' && gone.via === 'panel' && changed?.action === 'changed' && changed.via === 'telegram' && born?.action === 'created'
+      && changed.by === 'Aziz' && changed.before?.spec.kind === 'silence' && changed.before.spec.minutes === 60, JSON.stringify([gone, changed, born]));
+    ok("begona biznes tarixni ko'rmaydi va qaytara olmaydi", !(await past(otherToken)).length && (await api(`/api/orders/history/${gone.id}/restore`, { token: otherToken, body: {} })).status === 400);
+    const back = await api(`/api/orders/history/${changed.id}/restore`, { token, body: {} });
+    ok("qaytarish: o'chirilgan qoida o'zgarishdan oldingi holatida, o'z id'si bilan", back.status === 200 && back.json.order?.id === lateRule.id && back.json.order.spec.minutes === 60 && (await past())[0].note?.includes('Tarixdan'), JSON.stringify(back.json));
   } finally {
     ai.owner = null;
     for (const o of await list()) if (!before.some(b => b.id === o.id)) await api(`/api/orders/${o.id}`, { method: 'DELETE', token });

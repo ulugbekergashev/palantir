@@ -10,11 +10,14 @@ import { cameras, type BusinessRow } from '../db';
 import { cameraFrame } from '../camera/routes';
 import { maskImage } from '../camera/stream';
 import { askFrame, suggestZones } from './look';
-import { orderProblem, ordersChanged } from './create';
+import { orderProblem, ordersChanged, restoreRule } from './create';
 import { decideRule } from './drafts';
+import { ownerBy, ruleHistory, type Who } from './history';
 import { conditionHolds, countIn, inWindow } from './logic';
 import { parseOrder } from './parse';
 import { runLook, runScheduled } from './run';
+import { trySignal } from './signals/run';
+import { MAX_CUSTOMER_SILENCE_MIN, MIN_SILENCE_MIN, REQUEST_KINDS, SIGNAL_EVENTS, SIGNAL_METRICS, SILENCE_OF } from './signals/spec';
 import { EVENTS_PAGE, events, orders } from './store';
 import { frameState } from './watch';
 
@@ -31,6 +34,7 @@ const Member = z.enum(MEMBERS);
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const Days = z.array(z.number().int().min(1).max(7)).max(7);
 const Id = z.string().max(20);
+const Window = { from: HHMM.nullable(), to: HHMM.nullable(), act: z.boolean() };
 const SpecSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('standing') }),
   z.object({ kind: z.literal('schedule'), at: HHMM, days: Days, monthDay: z.number().int().min(1).max(31).optional(), quiet: z.boolean().optional() }),
@@ -42,6 +46,12 @@ const SpecSchema = z.discriminatedUnion('kind', [
     kind: z.literal('look'), cameraId: Id.nullable(), at: HHMM.nullable(), days: Days, everyMin: z.number().int().min(0).max(1440),
     from: HHMM.nullable(), to: HHMM.nullable(), question: z.string().trim().min(3).max(400),
   }),
+  z.object({ kind: z.literal('event'), on: z.enum(SIGNAL_EVENTS), words: z.array(z.string().trim().min(2).max(40)).max(24), requestKind: z.enum(REQUEST_KINDS).nullable(), minAmount: z.number().min(0).max(1e12), ...Window }),
+  z.object({
+    kind: z.literal('limit'), metric: z.enum(SIGNAL_METRICS), op: z.enum(['above', 'below']), value: z.number().min(0).max(1e12), compare: z.enum(['number', 'usual']), period: z.enum(['now', 'today', 'week', 'month']),
+    at: HHMM.nullable(), days: Days, monthDay: z.number().int().min(1).max(31).optional(), ...Window,
+  }).refine(s => s.op === 'above' || s.at, { message: "«Kam bo'lsa» uchun tekshirish soati kerak" }),
+  z.object({ kind: z.literal('silence'), of: z.enum(SILENCE_OF), minutes: z.number().int().min(MIN_SILENCE_MIN).max(MAX_CUSTOMER_SILENCE_MIN), ...Window }),
 ]);
 const Text = z.string().trim().min(3).max(600);
 const ParseSchema = z.object({ member: Member, text: Text });
@@ -51,6 +61,23 @@ const ProfileSchema = z.object({ profile: z.string().trim().max(600) });
 
 export function mountOrders(app: Express, { asBiz, bad, fail, bot }: Deps): void {
   const aiError = (res: Response, e: unknown) => (e instanceof AiLimitError ? res.status(429).json({ error: "Bugungi AI chegarasi tugadi — ertaga yana ishlaydi." }) : fail(res, e, 502));
+
+  // Kim o'zgartirdi: xodim o'z kirishi bilan kirgan bo'lsa — o'sha xodim, sozlovchi — Palantir jamoasi, aks holda egasi
+  const who = (biz: BusinessRow, res: Response): Who => {
+    const staff = res.locals.staff as { name: string } | null | undefined;
+    return staff ? { by: staff.name, via: 'panel' } : res.locals.support ? { by: 'Palantir jamoasi', via: 'panel' } : ownerBy(biz, 'panel');
+  };
+
+  // Tarix: har o'zgarish — kim, qachon, oldin nima edi; istalgan holatga qaytarish
+  app.get('/api/orders/history', asBiz((req, res, biz) => {
+    const m = Member.safeParse(req.query.member);
+    res.json({ items: ruleHistory.list(biz.id, { member: m.success ? m.data : undefined }) });
+  }));
+  app.post('/api/orders/history/:id/restore', asBiz((req, res, biz) => {
+    const r = restoreRule(biz, String(req.params.id), who(biz, res));
+    if ('error' in r) return res.status(400).json({ error: r.error });
+    res.json({ order: r.order });
+  }));
 
   app.get('/api/orders', asBiz((req, res, biz) => {
     const m = Member.safeParse(req.query.member);
@@ -69,7 +96,7 @@ export function mountOrders(app: Express, { asBiz, bad, fail, bot }: Deps): void
     const { member, text, spec, summary } = p.data;
     const problem = orderProblem(biz.id, member, text, spec);
     if (problem) return res.status(400).json({ error: problem });
-    const order = orders.create(biz.id, member, text, spec, summary);
+    const order = orders.create(biz.id, member, text, spec, summary, who(biz, res));
     ordersChanged(biz.id);
     res.json({ order });
   }));
@@ -78,7 +105,7 @@ export function mountOrders(app: Express, { asBiz, bad, fail, bot }: Deps): void
   app.post('/api/orders/drafts/:id', asBiz((req, res, biz) => {
     const p = z.object({ yes: z.boolean() }).safeParse(req.body);
     if (!p.success) return bad(res, p.error);
-    const d = decideRule(biz.id, String(req.params.id), p.data.yes);
+    const d = decideRule(biz.id, String(req.params.id), p.data.yes, who(biz, res));
     if (!d.rule) return res.status(404).json({ error: d.text });
     void bot.refreshRule(biz.id, d.rule.id);
     res.json({ ok: d.ok, text: d.text, rule: d.rule });
@@ -87,18 +114,19 @@ export function mountOrders(app: Express, { asBiz, bad, fail, bot }: Deps): void
   app.patch('/api/orders/:id', asBiz((req, res, biz) => {
     const p = z.object({ active: z.boolean() }).safeParse(req.body);
     if (!p.success) return bad(res, p.error);
-    if (!orders.setActive(biz.id, String(req.params.id), p.data.active)) return res.status(404).json({ error: 'Topilmadi' });
-    ordersChanged(biz.id, String(req.params.id));
-    res.json({ order: orders.get(biz.id, String(req.params.id)) });
+    const id = String(req.params.id);
+    if (!orders.get(biz.id, id)) return res.status(404).json({ error: 'Topilmadi' });
+    if (orders.setActive(biz.id, id, p.data.active, who(biz, res))) ordersChanged(biz.id, id);
+    res.json({ order: orders.get(biz.id, id) });
   }));
 
   app.delete('/api/orders/:id', asBiz((req, res, biz) => {
-    if (!orders.remove(biz.id, String(req.params.id))) return res.status(404).json({ error: 'Topilmadi' });
+    if (!orders.remove(biz.id, String(req.params.id), who(biz, res))) return res.status(404).json({ error: 'Topilmadi' });
     ordersChanged(biz.id, String(req.params.id));
     res.json({ ok: true });
   }));
 
-  // Sinab ko'rish: jadvaldagi ish va AI ko'zi — hozir bajariladi; kamera qoidasi — hozirgi kadrda shart bajarilyaptimi
+  // Sinab ko'rish: jadvaldagi ish va AI ko'zi — hozir bajariladi; kamera qoidasi — hozirgi kadrda shart bajarilyaptimi; hodisa, chegara, jimlik — hozirgi holat (hech narsa yuborilmaydi)
   app.post('/api/orders/:id/run', asBiz(async (req, res, biz) => {
     const o = orders.get(biz.id, String(req.params.id));
     if (!o) return res.status(404).json({ error: 'Topilmadi' });
@@ -107,6 +135,7 @@ export function mountOrders(app: Express, { asBiz, bad, fail, bot }: Deps): void
       if (o.spec.kind === 'look') return res.json({ result: await runLook(biz, o, false) });
       if (o.spec.kind === 'standing') return res.json({ result: "Doimiy ko'rsatma — xodim har ishida shunga amal qiladi." });
       const spec = o.spec;
+      if (spec.kind !== 'watch') return res.json({ result: await trySignal(biz.id, { ...o, spec }) });
       const now = new Date();
       const lines = cameras.list(biz.id).filter(c => !spec.cameraId || c.id === spec.cameraId).map(c => {
         const f = frameState(c.id);

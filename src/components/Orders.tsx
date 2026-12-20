@@ -1,13 +1,14 @@
 /**
  * Topshiriqlar — egasi AI xodimga o'z so'zi bilan beradi («kechasi klinikada odam ko'rinsa xabar ber»). Ikki qadam: xodim qanday
  * tushunganini ko'rsatadi (tushunarsiz bo'lsa — savol beradi), egasi saqlaydi. Ro'yxatda: yoqish/o'chirish, «Sinab ko'rish»
- * (jadvaldagi ish va AI ko'zi — hozir bajariladi, kamera qoidasi — hozirgi kadrda tekshiriladi), oxirgi natija.
+ * (jadvaldagi ish va AI ko'zi — hozir bajariladi; kamera, hodisa, chegara va jimlik qoidasi — shart hozir bajarilganmi), oxirgi natija va tarix.
  */
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Clock, Eye, Loader2, Play, Plus, ScanEye, ScrollText, Sparkles, Trash2 } from 'lucide-react';
+import { BellOff, Check, Clock, Eye, Gauge, Loader2, Play, Plus, ScanEye, ScrollText, Sparkles, Trash2, Zap } from 'lucide-react';
 import type { AgentOrder, Camera, OrderMember, OrderSpec } from '../types';
 import { api } from '../data/api';
 import type { Notify } from './Artifacts';
+import { RuleHistory } from './RuleHistory';
 import { HUE, Quiet, ago } from './agent';
 import { TEAM } from './team';
 import { KIND_LABEL, specDetails } from '../lib/orders';
@@ -24,17 +25,20 @@ export const TEMPLATES: Record<OrderMember, string[]> = {
   qabulxona: [
     'Narx so‘rasa, birinchi konsultatsiya bepul ekanini ham ayt',
     'Chegirma va‘da qilma — administrator aniqlab aytadi de',
+    'Mijoz «qimmat» deb yozsa — unga javob qoralamasini tayyorlab qo‘y',
     'Har kuni 19:00 da bugungi murojaatlar xulosasini yubor',
   ],
   yordamchi: [
     // Ertalabki kun rejasi o'zi keladi (sozlamalarda) — namunada takrorlanmaydi
     'Har kuni 18:00 da bugun javobsiz qolgan mijozlarni eslat',
+    'Mijozga 30 daqiqa javob yozilmasa darhol ayt',
     'Har juma 17:00 da haftaning qilingan va qolgan ishlarini yubor',
     'Menga doim qisqa va aniq javob ber',
   ],
   tahlilchi: [
     "Har dushanba 9:00 da o'tgan hafta qabullari va tushumi hisobotini yubor",
     'Har kuni 21:00 da bugungi tushum va qabullarni yubor',
+    'Kechki 18:00 da murojaat odatdagidan 30% kam bo‘lsa ayt',
     'Hisobotda doim o‘tgan davr bilan solishtir',
   ],
   marketolog: [
@@ -54,7 +58,11 @@ export const TEMPLATES: Record<OrderMember, string[]> = {
   ],
 };
 
-const KIND_ICON: Record<OrderSpec['kind'], typeof Clock> = { standing: ScrollText, schedule: Clock, watch: Eye, look: ScanEye };
+const KIND_ICON: Record<OrderSpec['kind'], typeof Clock> = { standing: ScrollText, schedule: Clock, watch: Eye, look: ScanEye, event: Zap, limit: Gauge, silence: BellOff };
+/** Shu tugma: jadval va AI ko'zi haqiqatan bajariladi, qolganlari faqat tekshiriladi (hech kimga xabar ketmaydi) */
+const RUN_LABEL: Record<OrderSpec['kind'], string> = {
+  standing: 'Qanday ishlaydi', schedule: 'Hozir bajarish', look: 'Hozir bajarish', watch: 'Hozir tekshirish', event: 'Hozir tekshirish', limit: 'Hozir tekshirish', silence: 'Hozir tekshirish',
+};
 
 function OrderCard({ o, cams, notify, onChange, accent }: { o: AgentOrder; cams: Camera[]; notify: Notify; onChange: (o: AgentOrder | null) => void; accent: string }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -89,7 +97,7 @@ function OrderCard({ o, cams, notify, onChange, accent }: { o: AgentOrder; cams:
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={!!busy || !o.active} onClick={() => { void act('run', async () => setResult((await api.runOrder(o.id)).result)); }}
           className="flex min-h-9 items-center gap-1.5 rounded-xl border border-glass/10 px-3 text-[13px] text-[#d9dbe1] hover:bg-glass/5 disabled:opacity-40">
-          {busy === 'run' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}{o.spec.kind === 'watch' ? 'Hozir tekshirish' : o.spec.kind === 'standing' ? 'Qanday ishlaydi' : 'Hozir bajarish'}
+          {busy === 'run' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}{RUN_LABEL[o.spec.kind]}
         </button>
         <button type="button" disabled={!!busy} onClick={() => { void act('del', async () => { await api.deleteOrder(o.id); onChange(null); }); }} aria-label={`O'chirish: ${o.summary}`}
           className="ml-auto flex min-h-9 items-center gap-1.5 rounded-xl px-3 text-[13px] text-[#8a909c] hover:bg-rose-400/10 hover:text-rose-700 disabled:opacity-40">
@@ -221,6 +229,10 @@ export function OrdersPanel({ member, notify, cameras = [], cameraId }: { member
               onChange={next => setList(l => (next ? l?.map(x => (x.id === next.id ? next : x)) : l?.filter(x => x.id !== o.id)) ?? l)} />)}
           </ul>
         ) : <Quiet>Hali topshiriq yo'q. Yuqorida yozing yoki misollardan birini tanlang.</Quiet>}
+      {list && !cameraId && (
+        <RuleHistory member={member} cameras={cameras} notify={notify} version={list.map(o => `${o.id}${o.active}${o.createdAt}`).join()}
+          onRestored={o => setList(l => [...(l ?? []).filter(x => x.id !== o.id), ...(o.member === member ? [o] : [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt)))} />
+      )}
     </section>
   );
 }

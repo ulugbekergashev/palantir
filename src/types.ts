@@ -476,7 +476,43 @@ export type OrderSpec =
   /** monthDay — har oyning shu kuni (31 — oxirgi kuni), unda days bo'sh; quiet — aytadigan gap bo'lmasa xabar yubormaydi */
   | { kind: 'schedule'; at: string; days: number[]; monthDay?: number; quiet?: boolean }
   | { kind: 'watch'; cameraId: string | null; zoneId: string | null; condition: WatchCondition; people: number; minutes: number; from: string | null; to: string | null }
-  | { kind: 'look'; cameraId: string | null; at: string | null; days: number[]; everyMin: number; from: string | null; to: string | null; question: string };
+  | { kind: 'look'; cameraId: string | null; at: string | null; days: number[]; everyMin: number; from: string | null; to: string | null; question: string }
+  | EventSpec | LimitSpec | SilenceSpec;
+
+/**
+ * Signal qoidalari (server/orders/signals) — shartni AI emas, kod tekshiradi (har yarim daqiqada, bepul):
+ *   event — hodisa bo'lgan zahoti; limit — ko'rsatkich chegaradan oshdi yoki kam qoldi; silence — kutilgan narsa shuncha vaqt bo'lmadi.
+ * act — true: xodim topshiriqni bajaradi (AI); false: kod yozgan qisqa xabar. from/to null — kecha-yu kunduz; oraliqdan tashqarida
+ * bo'lgani yo'qolmaydi — oraliq ochilganda bitta xabarda keladi
+ */
+export type SignalEvent = 'new_customer' | 'message' | 'missed_call' | 'request' | 'booking' | 'payment';
+export type SignalMetric = 'inquiries' | 'new_customers' | 'missed_calls' | 'bookings' | 'requests' | 'waiting' | 'open_requests' | 'overdue_tasks' | 'revenue' | 'appointments' | 'no_shows';
+export type SilenceOf = 'reply' | 'inquiries' | 'request' | 'task' | 'customer';
+interface SignalWindow { from: string | null; to: string | null; act: boolean }
+export interface EventSpec extends SignalWindow {
+  kind: 'event'; on: SignalEvent;
+  /** message: faqat shu so'zlardan biri bo'lsa (bo'sh — har xabar) */ words: string[];
+  /** request: faqat shu turdagi so'rov (null — hammasi) */ requestKind: RequestKind | null;
+  /** payment: kamida shuncha so'm (0 — har to'lov) */ minAmount: number;
+}
+export interface LimitSpec extends SignalWindow {
+  kind: 'limit'; metric: SignalMetric; op: 'above' | 'below';
+  /** compare 'number' — sonning o'zi; 'usual' — odatdagi kundan necha foiz ko'p yoki kam */ value: number; compare: 'number' | 'usual';
+  /** now — ayni damdagi son (kutayotgan mijoz, ochiq so'rov, kechikkan vazifa) */ period: 'now' | 'today' | 'week' | 'month';
+  /** Shu soatda bir marta tekshiriladi; null — doim (faqat «oshsa») */ at: string | null; days: number[]; monthDay?: number;
+}
+export interface SilenceSpec extends SignalWindow { kind: 'silence'; of: SilenceOf; minutes: number }
+export type SignalSpec = EventSpec | LimitSpec | SilenceSpec;
+
+/** Qoida tarixi: kim, qachon, nima qildi va oldin nima edi */
+export type RuleAction = 'created' | 'changed' | 'stopped' | 'started' | 'deleted';
+export type RuleVia = 'telegram' | 'panel' | 'chat' | 'palantir';
+export interface RuleState { member: OrderMember; text: string; summary: string; spec: OrderSpec; active: boolean }
+export interface RuleHistoryItem {
+  id: string; orderId: string; action: RuleAction; by: string; via: RuleVia; at: string;
+  /** O'zgarishdan oldingi va keyingi holat (yaratilganda oldingisi, o'chirilganda keyingisi yo'q) */ before: RuleState | null; after: RuleState | null;
+  /** Nega (Palantir o'zi to'xtatgan bo'lsa) */ note: string | null;
+}
 export interface AgentOrder {
   id: string; member: OrderMember;
   /** Egasining o'z so'zi */ text: string;

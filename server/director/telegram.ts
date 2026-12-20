@@ -59,7 +59,7 @@ export function directorButton(biz: BusinessRow, code: 'dv' | 'dn', id: string):
   const runId = directorMoves.get(biz.id, id)?.runId;
   let toast: string, alert = false;
   try {
-    toast = code === 'dv' ? approveMove(biz, id) : declineMove(biz, id);
+    toast = code === 'dv' ? approveMove(biz, id, undefined, 'telegram') : declineMove(biz, id);
   } catch (e) {
     if (!(e instanceof DirectorError)) console.error('[direktor] tugma:', e);
     toast = e instanceof DirectorError ? e.message : 'Ichki xato';

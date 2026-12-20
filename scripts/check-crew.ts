@@ -137,8 +137,8 @@ check("Direktor Marketologga bermaydi (o'zi ishlaydigan fon ishi yo'q) — u ega
   const { companyContext } = await import('../server/company');
   const { orders } = await import('../server/orders/store');
   check("SMM-menejer va Targetolog topshirig'i ularning ishiga yetadi (reja/post — content, reklama rejasi — ads); boshqasiga aralashmaydi", () => {
-    orders.create(biz.id, 'kontent', "Haftada 2 marta bolalar stomatologiyasi haqida post", { kind: 'standing' }, 'x');
-    orders.create(biz.id, 'target', 'Implant reklamasini to\'xtat, tozalashni reklama qil', { kind: 'standing' }, 'x');
+    orders.create(biz.id, 'kontent', "Haftada 2 marta bolalar stomatologiyasi haqida post", { kind: 'standing' }, 'x', { by: 'Egasi', via: 'panel' });
+    orders.create(biz.id, 'target', 'Implant reklamasini to\'xtat, tozalashni reklama qil', { kind: 'standing' }, 'x', { by: 'Egasi', via: 'panel' });
     const b = businesses.byId(biz.id)!;
     const content = companyContext(b, 'content'), ads = companyContext(b, 'ads'), customers = companyContext(b, 'customers');
     assert.ok(content.includes('<owner_standing_orders>') && content.includes('bolalar stomatologiyasi') && !content.includes('Implant reklamasini'), content);
@@ -148,7 +148,7 @@ check("Direktor Marketologga bermaydi (o'zi ishlaydigan fon ishi yo'q) — u ega
   const { analystFocus } = await import('../server/insights/analyze');
   check("Tahlilchi topshirig'i haftalik va chuqur tahlilga yetadi; boshqa xodimnikisi aralashmaydi", () => {
     assert.equal(analystFocus(biz.id), '');
-    orders.create(biz.id, 'tahlilchi', "Breket haqidagi savollarni alohida kuzat", { kind: 'standing' }, 'x');
+    orders.create(biz.id, 'tahlilchi', "Breket haqidagi savollarni alohida kuzat", { kind: 'standing' }, 'x', { by: 'Egasi', via: 'panel' });
     const f = analystFocus(biz.id);
     assert.ok(f.includes('<owner_focus>') && f.includes('Breket') && !f.includes('bolalar stomatologiyasi') && !f.includes('Implant reklamasini'), f);
   });
@@ -238,8 +238,8 @@ console.log("\n# «Bugun jamoa» hisoblagichlari va kamera zonalari (5-bosqich)"
   });
   const { orders } = await import('../server/orders/store');
   const { standingOrders } = await import('../server/agent');
-  orders.create(biz.id, 'tahlilchi', 'Har dushanba hisobot', { kind: 'standing' }, 'Har dushanba hisobot');
-  orders.create(biz.id, 'kontent', 'Har kuni bitta post', { kind: 'standing' }, 'Har kuni bitta post');
+  orders.create(biz.id, 'tahlilchi', 'Har dushanba hisobot', { kind: 'standing' }, 'Har dushanba hisobot', { by: 'Egasi', via: 'panel' });
+  orders.create(biz.id, 'kontent', 'Har kuni bitta post', { kind: 'standing' }, 'Har kuni bitta post', { by: 'Egasi', via: 'panel' });
   check("olinmagan Tahlilchi va Marketolog doimiy topshiriqlari Yordamchi ko'rsatmasiga qo'shilmaydi (D2)", () => {
     const sys = standingOrders(businesses.byId(biz.id)!);
     assert.ok(!sys.includes('Har dushanba hisobot'), sys);

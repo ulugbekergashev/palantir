@@ -3,14 +3,16 @@
  * Qoida tuzilishidan oldin kod shu ro'yxatdan tekshiradi (tools.ts propose_rule): bo'lmagan ma'lumotga qurilgan qoida «ishlayapti» deb
  * turib, har kuni to'qima yoki bo'sh hisobot berardi. Yangi ma'lumot manbai ulansa — shu yerga bitta band qo'shiladi.
  */
-import type { OrderMember, OrderSpec } from '../../src/types';
+import type { OrderMember, OrderSpec, SignalSpec } from '../../src/types';
 import { TEAM_NAME } from '../../src/lib/crew';
 import { adsStore } from '../ads/store';
 import { contentStore } from '../content/store';
 import { crmConnected } from '../crm/index';
 import { calls, cameras, connections, type BusinessRow } from '../db';
 import { env } from '../env';
+import { replySettings } from '../inbox/core';
 import { metaAiStatus } from '../marketing/metaAi';
+import { reachesOwner } from '../requests/index';
 
 /** why — egasiga: nega yo'q, nima ulash kerak yoki yaqin yo'li qaysi. hint — bor, lekin hozircha bo'sh kelishi mumkin */
 interface Ready { why?: string; hint?: string | null }
@@ -78,7 +80,7 @@ const SOURCES = {
   other_crm: never('another CRM, POS, delivery or accounting program: amoCRM, Bitrix24, 1C, iiko, Uzum, Express24', "Bu dastur Palantir'ga ulanmagan — undagi sotuv, buyurtma va qoldiqni ko'rmayman (hozir faqat DentaCRM ulanadi)."),
   reviews: never('new reviews on Google, 2GIS, Yandex', "Google, 2GIS va Yandex'dagi sharhlar kuzatilmaydi. Yaqin yo'li: haftada bir marta sharhlarni ko'rib chiqishni eslataman."),
   website_stats: never('website visits and orders', "Saytga kirganlar va sayt buyurtmalari ulanmagan — ularni ko'rmayman."),
-  instant_event: never('react the moment something happens (a new message, a missed call, a payment, a drop in numbers) or check more than once a day — except camera rules', "Hodisa bo'lgan zahoti ishlaydigan qoida hozircha faqat kamerada bor. Yaqin yo'li: kuniga belgilangan soatda tekshiraman va faqat gap bo'lsa yozaman."),
+  instant_event: never("react the moment something happens that is NOT one of the `on`, `metric`, `silent` or camera conditions of propose_rule: an ad result, a website order, a review, a delivery, a person's birthday", "Bu voqeani dastur o'zi ko'rmaydi, shuning uchun u bo'lgan zahoti ayta olmayman. Darhol ayta olganlarim: yangi mijoz, mijoz xabari, o'tkazib yuborilgan qo'ng'iroq, yangi so'rov, qabulga yozilish, to'lov (DentaCRM) va kamera. Reklama raqamini kuniga belgilangan soatda tekshiraman."),
   send_itself: never('send messages to customers or staff by itself, without a tap', "Qoida bilan mijozlarga o'zim xabar yubormayman. Yaqin yo'li: xabarni har safar tayyorlab qo'yaman — siz «Yuborish»ni bosasiz. Jim qolgan mijozga va kelishilgan kunda yozishni esa, shunday 10 ta xabarni o'zgartirmay yuborganingizdan keyin, o'zimga topshirsangiz bo'ladi (Sozlamalar → Ruxsatlar)."),
   call_itself: never('phone customers by itself on a schedule', "Jadval bo'yicha mijozlarga o'zim qo'ng'iroq qilmayman. Yaqin yo'li: kimga qo'ng'iroq qilish kerakligini har kuni ro'yxat qilib beraman."),
   crm_write: never('write bookings or payments into the CRM on a schedule', "Jadval bo'yicha CRM'ga o'zim yozmayman — qabul va to'lovni siz aytganingizda yozaman."),
@@ -125,6 +127,15 @@ export function missingFor(biz: BusinessRow, member: OrderMember, needs: readonl
 
 /** Bor, lekin hozircha bo'sh kelishi mumkin — kartada ogohlantirish bo'lib turadi */
 export const hintsFor = (biz: BusinessRow, needs: readonly SourceId[]): string[] => needs.map(id => stateOf(biz, id).hint).filter((h): h is string => !!h);
+
+/** Shu voqea haqida egasiga karta shundoq ham keladimi: qoida ikkinchi xabar bo'lardi. Xodim ish bajaradigan qoidaga (act) tegishli emas */
+export function overlapHint(biz: BusinessRow, s: SignalSpec): string | null {
+  if (s.kind !== 'event' || s.act) return null;
+  if (s.on === 'missed_call' && reachesOwner(biz, 'callback')) return "O'tkazib yuborilgan qo'ng'iroqning kartasi (tugmalari bilan) sizga shundoq ham darhol keladi — bu qoida ikkinchi xabar bo'ladi.";
+  if (s.on === 'request' && reachesOwner(biz, s.requestKind ?? 'callback')) return "Yangi so'rovning kartasi sizga shundoq ham darhol keladi — bu qoida ikkinchi xabar bo'ladi.";
+  if (s.on === 'message' && !s.words.length && replySettings(biz).mode === 'draft') return "Mijoz yozganda javob taklifi bilan karta shundoq ham keladi — bu qoida ikkinchi xabar bo'ladi.";
+  return null;
+}
 
 /** Palantir o'zi (qoidasiz) yuboradigan xabarlar: shularni takrorlaydigan qoida tuzilmasin. Matni kodda yig'iladi — doimiy qoida uni o'zgartirmaydi */
 export const BUILT_IN = [

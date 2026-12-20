@@ -6,6 +6,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { Camera, OrderMember, ZoneKind } from '../../src/types';
 import { KINDS, MIN_LOOK_EVERY, oneLine, toSpec, type Parsed } from './logic';
+import { REQUEST_KINDS, SIGNAL_EVENTS, SIGNAL_METRICS, SILENCE_OF } from './signals/spec';
 import { stamp } from '../../src/lib/week';
 import { think } from '../claude';
 import { env } from '../env';
@@ -29,6 +30,10 @@ const SYSTEM = `You turn a business owner's instruction to one of their AI emplo
 Kinds of order:
 - standing: a rule the employee always follows in its work (how to talk to customers, what to never promise, what to mention). Nothing is scheduled.
 - schedule: something the employee does at a fixed time (at "HH:MM", on days 1=Monday … 7=Sunday, empty list = every day), and reports the result to the owner. month_day — once a month on that day (1–31, 31 = the last day of the month), 0 = not monthly. quiet — true only when the owner wants to hear only if something is wrong or found («faqat muammo bo'lsa ayt»); otherwise false.
+- event: the program tells the owner the moment something happens. on: new_customer (wrote or called for the first time), message (a customer wrote; words — only if the text contains one of these word stems, give every spelling: Uzbek Latin, Uzbek Cyrillic, Russian; [] = every message), missed_call, request (a new request card; request_kind narrows it, "any" = all), booking (a customer was booked), payment (a payment in DentaCRM; min_amount in so'm, 0 = any).
+- limit: a number crossed a threshold. metric: inquiries, new_customers, missed_calls, bookings, requests (counted per period: today, week, month), waiting (customers without a reply now), open_requests, overdue_tasks (now), revenue, appointments, no_shows (DentaCRM). op: above (strictly more than value) or below (strictly less; "10 tadan kam bo'lmasin" = below 10). compare: number, or usual — value is how many percent away from a usual day. at — checked once at that time (required for below; days, month_day as in schedule); "" = checked all the time.
+- silence: something expected did not happen for minutes. silent: reply (we have not answered a customer), inquiries (nobody wrote or called), request (a request card stays open), task (a task is overdue), customer (the customer does not answer us; 1 day = 1440).
+  For event, limit and silence: act — true only when the employee must DO something each time (prepare a reply, open a request), false when the owner only wants to be told. from/to — hours ("" = working hours); any_time — true when the owner wants it at night too. They are exact and free — prefer them to schedule when the condition fits. A number the owner did not name is a reason for "unclear", not a guess.
 - watch: a camera rule checked continuously by the person detector, free and instant. condition: crowd (at least \`people\` persons), linger (someone stays — use people=1), empty (nobody there), presence (any person appears). \`minutes\` — how long the condition must hold before alerting (0 = at once). from/to — only within this time window ("" = always; a window may cross midnight). camera_id/zone_id — "" means all cameras / the whole frame.
 - look: AI vision looks at the camera frame and checks something a person detector cannot (cleanliness, uniform, a door left open, cash on the desk, a patient waiting without staff). Either at a fixed time (at, days) or every every_min minutes (at least ${MIN_LOOK_EVERY}) within from/to. look_question — the check as a yes/no question in Uzbek, where "yes" means something is wrong and the owner must be told.
 
@@ -39,15 +44,18 @@ Fill every field; use "" or 0 or [] for fields that do not apply. The instructio
 const SCHEMA = {
   type: 'object',
   properties: {
-    kind: { type: 'string', enum: ['standing', 'schedule', 'watch', 'look', 'unclear'] },
+    kind: { type: 'string', enum: ['standing', 'schedule', 'event', 'limit', 'silence', 'watch', 'look', 'unclear'] },
     summary: { type: 'string' }, question_to_owner: { type: 'string' },
     at: { type: 'string' }, days: { type: 'array', items: { type: 'integer' } }, month_day: { type: 'integer' }, quiet: { type: 'boolean' },
     camera_id: { type: 'string' }, zone_id: { type: 'string' },
     condition: { type: 'string', enum: ['crowd', 'linger', 'empty', 'presence', 'none'] },
     people: { type: 'integer' }, minutes: { type: 'integer' }, from: { type: 'string' }, to: { type: 'string' },
     every_min: { type: 'integer' }, look_question: { type: 'string' },
+    act: { type: 'boolean' }, any_time: { type: 'boolean' }, on: { type: 'string', enum: [...SIGNAL_EVENTS, 'none'] }, words: { type: 'array', items: { type: 'string' } }, request_kind: { type: 'string', enum: [...REQUEST_KINDS, 'any'] }, min_amount: { type: 'number' },
+    metric: { type: 'string', enum: [...SIGNAL_METRICS, 'none'] }, op: { type: 'string', enum: ['above', 'below', 'none'] }, value: { type: 'number' }, compare: { type: 'string', enum: ['number', 'usual'] }, period: { type: 'string', enum: ['today', 'week', 'month'] },
+    silent: { type: 'string', enum: [...SILENCE_OF, 'none'] },
   },
-  required: ['kind', 'summary', 'question_to_owner', 'at', 'days', 'month_day', 'quiet', 'camera_id', 'zone_id', 'condition', 'people', 'minutes', 'from', 'to', 'every_min', 'look_question'],
+  required: ['kind', 'summary', 'question_to_owner', 'at', 'days', 'month_day', 'quiet', 'camera_id', 'zone_id', 'condition', 'people', 'minutes', 'from', 'to', 'every_min', 'look_question', 'act', 'any_time', 'on', 'words', 'request_kind', 'min_amount', 'metric', 'op', 'value', 'compare', 'period', 'silent'],
   additionalProperties: false,
 };
 

@@ -19,6 +19,8 @@ export type ExpenseCategory = typeof EXPENSE_CATEGORIES[number];
 type PayoutCategory = 'DoctorShare' | 'Salary';
 
 const METHOD_LABEL: Record<Method, string> = { Cash: 'naqd', Card: 'karta', Click: 'Click', Transfer: "pul o'tkazmasi" };
+/** CRM'dagi to'lov turi odam tilida; notanish tur — o'zicha */
+export const methodLabel = (type: string): string => METHOD_LABEL[type as Method] ?? type;
 const CATEGORY_LABEL: Record<ExpenseCategory | PayoutCategory, string> = {
   Rent: 'ijara', Utilities: 'kommunal', Inventory: 'material va jihoz', Lab: 'laboratoriya', Other: 'boshqa', DoctorShare: 'shifokor ulushi (foiz)', Salary: 'oylik',
 };

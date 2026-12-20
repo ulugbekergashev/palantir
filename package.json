@@ -48,6 +48,7 @@
     "test:permissions": "tsx scripts/check-permissions.ts",
     "test:own-sending": "tsx scripts/check-own-sending.ts",
     "test:rules": "tsx scripts/check-rules.ts",
+    "test:signals": "tsx scripts/check-signals.ts",
     "test:outcalls": "tsx scripts/check-outcalls.ts",
     "test:analyst": "tsx scripts/check-analyst.ts",
     "test:people": "tsx scripts/check-people.ts",

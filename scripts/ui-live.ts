@@ -241,6 +241,25 @@ try {
   ok("yoqilgan qoida topshiriqlar ro'yxatida", await visible(page.getByText("Har kuni muddati o'tgan vazifalarni tekshiradi, bo'lsa — aytadi")) && await page.getByText(/Jadval · 23:50/).isVisible());
   await shot('05f-qoida-royxatda', true);
 
+  console.log('\n# Shartli qoida va tarix');
+  const made = await (await fetch(`${base}/api/orders`, { method: 'POST', headers: auth, body: JSON.stringify({ member: 'yordamchi', text: 'Mijozga 30 daqiqa javob yozilmasa ayt', spec: { kind: 'silence', of: 'reply', minutes: 30, from: '08:00', to: '21:00', act: false }, summary: 'Javobsiz mijozni 30 daqiqadan keyin aytaman.' }) })).json() as { order: { id: string } };
+  await page.reload({ waitUntil: 'networkidle' });
+  // «O'chirish» tugmasi bori — kartochka: ochiq tarixda ham shu matnli qatorlar bor
+  const silenceCard = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: "O'chirish: Javobsiz mijozni 30 daqiqadan keyin aytaman." }) });
+  ok("shartli qoida: turi, sharti va vaqti odam tilida", await visible(silenceCard.getByText('Jimlik · mijozga 30 daqiqa javob yozilmasa · 08:00–21:00 · xabarda: ismi, yozgani va qancha kutgani')));
+  await silenceCard.getByRole('button', { name: 'Hozir tekshirish' }).click();
+  ok("«Hozir tekshirish» — hozirgi holat, hech kimga yuborilmaydi", await visible(silenceCard.getByText('Hozir shart bajarilmagan', { exact: false })));
+  const history = page.getByRole('region', { name: 'Topshiriqlar tarixi' });
+  await silenceCard.getByRole('button', { name: /^O'chirish: / }).click();
+  await history.getByRole('button', { name: /^Tarix/ }).click();
+  const restore = history.getByRole('button', { name: 'Qaytarish: Javobsiz mijozni 30 daqiqadan keyin aytaman.' });
+  ok("tarix: o'chirilgani kim va qachon — «Qaytarish» tugmasi bilan", await visible(restore) && await history.getByText("O'chirildi", { exact: true }).isVisible() && await history.getByText(/\(panel\)/).first().isVisible());
+  await history.scrollIntoViewIfNeeded();
+  await shot('05g-qoidalar-tarixi', true);
+  await restore.click();
+  ok("«Qaytarish» — qoida ro'yxatga qaytdi, tarixda ham yozildi", await visible(silenceCard) && await visible(history.getByText(/Tarixdan qaytarildi/)));
+  await fetch(`${base}/api/orders/${made.order.id}`, { method: 'DELETE', headers: auth });
+
   console.log('\n# Qabulxona');
   await go('requests');
   ok("eski manzil (#/requests) Qabulxona → So'rovlar: bo'sh holat va xodimlar", await tabOn("So'rovlar").getAttribute('aria-current') === 'page'

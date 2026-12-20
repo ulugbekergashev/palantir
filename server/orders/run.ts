@@ -1,5 +1,6 @@
 /**
  * Topshiriqlarni bajarish. Har yarim daqiqada:
+ *   event, limit, silence — shartni kod tekshiradi (signals/run.ts); bajarilsa — qisqa xabar yoki xodimning ishi;
  *   schedule — vaqti kelgan topshiriq yordamchiga beriladi (asboblari bilan bajaradi), natija suhbatga va egasining Telegram'iga;
  *   look — AI ko'zi: vaqti kelgan (soatda yoki har N daqiqada) kameralarning kadri tekshiriladi; muammo bo'lsa — jurnal va Telegram (kadr bilan).
  * Kamera qoidalari (watch) bu yerda emas — har kadrda (watch.ts). Server qisqa to'xtagan bo'lsa, CATCH_UP_MS ichida o'tib ketgan vaqt
@@ -10,11 +11,15 @@ import { iso } from '../../src/lib/week';
 import { ask } from '../agent';
 import type { BotService } from '../bot';
 import { businesses, cameras, chatLog, type BusinessRow } from '../db';
+import { accessBlocked } from '../hubAccess';
 import { notifyOwner, notifyOwnerPhoto } from '../inbox/core';
 import { cameraFrame, onCameraFrame, onCameraLook } from '../camera/routes';
 import { waitFrame } from '../camera/waiting';
 import { checkFrame } from './look';
-import { withLane } from '../subscription/pressure';
+import { extrasPaused, withLane } from '../subscription/pressure';
+import { runSignal, type SignalDeps } from './signals/run';
+import { isSignal } from './signals/spec';
+import { signalState } from './signals/state';
 import { events, orders } from './store';
 import { MONTHLY_CATCH_UP_MS, SAME_DAY, dueAt, dueEvery, quietReply } from './logic';
 import { watchFrame } from './watch';
@@ -98,7 +103,18 @@ export async function runLook(biz: BusinessRow, o: AgentOrder, quiet: boolean): 
   return result;
 }
 
+/** Signal qoidasi: xabar — to'g'ridan-to'g'ri egasiga; ish (act) — xodimning o'ziga, egasi kuzatmayotgan holatda (yozadigan asboblar yopiq) */
+export const signalDeps = (bot: BotService): SignalDeps => ({
+  owner: notifyOwner,
+  paused: extrasPaused,
+  async act(biz, o, prompt) {
+    const reply = await ask(biz.id, 'web', prompt, { display: `⚡ ${NAMES[o.member]}: ${o.text}`, unattended: true, as: o.member });
+    return { text: reply.text, failed: reply.failed, deliver: async () => { if (bot.enabled && biz.ownerChatId) await bot.deliverReply(biz, `⚡ ${o.text}\n\n${reply.text}`, reply.artifacts); } };
+  },
+});
+
 export function startOrders(bot: BotService): () => void {
+  const deps = signalDeps(bot);
   onCameraFrame((biz, cam, people, now) => watchFrame(biz, cam, people, now, alertOwner, () => cameraFrame(biz.id, cam.id)));
   // Kamera yopildi yoki burildi — jurnalga (hozirgi kadr bilan) va egasiga; tuzalsa — «yana ko'ryapti»
   onCameraLook((biz, cam, e) => {
@@ -126,20 +142,22 @@ export function startOrders(bot: BotService): () => void {
   let pruned = '';
   const tick = () => {
     const now = new Date();
-    if (pruned !== iso(now)) { pruned = iso(now); events.prune(); }
+    if (pruned !== iso(now)) { pruned = iso(now); events.prune(); signalState.prune(); }
+    const blocked = accessBlocked();
     for (const o of orders.active()) {
       if (busy.has(o.id) || (retryAt.get(o.id) ?? 0) > now.getTime()) continue;
+      const spec = o.spec, signal = isSignal(spec) ? { ...o, spec } : null;
       // Soatli ish yaratilgan kuni o'tib ketgan vaqt uchun darhol bajarilmasin: hisob yaratilgan paytdan
       const since = o.lastRunAt ?? o.createdAt;
-      const due = o.spec.kind === 'schedule' ? dueAt(o.spec.at, o.spec.days, since, now, o.spec.monthDay ? MONTHLY_CATCH_UP_MS : SAME_DAY, o.spec.monthDay) : o.spec.kind === 'look' ? dueEvery(o.spec, o.spec.at ? since : o.lastRunAt, now) : false;
+      const due = o.spec.kind === 'schedule' ? dueAt(o.spec.at, o.spec.days, since, now, o.spec.monthDay ? MONTHLY_CATCH_UP_MS : SAME_DAY, o.spec.monthDay) : o.spec.kind === 'look' ? dueEvery(o.spec, o.spec.at ? since : o.lastRunAt, now) : !!signal && !blocked;
       if (!due) continue;
       const biz = businesses.byId(o.businessId);
       // Xodim jamoadan olib tashlangan — uning topshiriqlari to'xtaydi (o'chirilmaydi: qaytib olinsa, davom etadi)
       if (!biz?.active || !crewWorks(biz, o.member)) continue;
       busy.add(o.id);
       // Vaqtidagi ish (schedule, soatli look) — natijasi jurnalga; har N daqiqalik qarash — faqat muammo bo'lsa
-      const work = o.spec.kind === 'schedule' ? runScheduled(bot, biz, o) : runLook(biz, o, !(o.spec.kind === 'look' && o.spec.at));
-      work.then(() => { retryAt.delete(o.id); }, e => {
+      const work: Promise<unknown> = signal ? runSignal(biz, signal, now, deps) : o.spec.kind === 'schedule' ? runScheduled(bot, biz, o) : runLook(biz, o, !(o.spec.kind === 'look' && o.spec.at));
+      work.then(() => { retryAt.delete(o.id); if (signal) orders.recovered(o.id); }, e => {
         const reason = (e as Error).message;
         orders.failed(o.id, reason);
         retryAt.set(o.id, Date.now() + RETRY_MS);

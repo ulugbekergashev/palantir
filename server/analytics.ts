@@ -20,9 +20,9 @@ const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS;
 const ANSWER_WITHIN_MS = DAY_MS;
 const RECENT = 25;
 /** Javob talab qilmaydigan yakunlovchi gap (o'zbek, rus) */
-const CLOSING = /^(rahmat|raxmat|katta rahmat|ok|okey|ок|окей|xo'?p|хоп|хорошо|yaxshi|tushundim|понятно|спасибо|спс|👍|🙏|❤️)[\s!.)]*$/iu;
+export const CLOSING = /^(rahmat|raxmat|katta rahmat|ok|okey|ок|окей|xo'?p|хоп|хорошо|yaxshi|tushundim|понятно|спасибо|спс|👍|🙏|❤️)[\s!.)]*$/iu;
 /** Yakunlovchi gap shuncha vaqt ichida yozilgan javobdan keyin kelsa — javob kutmaydi */
-const CLOSING_AFTER_MS = 6 * HOUR_MS;
+export const CLOSING_AFTER_MS = 6 * HOUR_MS;
 
 /** Mahalliy kun boshi (00:00) ISO ko'rinishida — bazadagi UTC vaqtlar bilan solishtirish uchun */
 const startOf = (day: string) => new Date(`${day}T00:00:00`).getTime();
@@ -149,6 +149,14 @@ function compute(bizId: string, r: Range, now: number): Computed {
 }
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+export interface Counts { inquiries: number; new_customers: number; missed_calls: number; not_called_back: number; bookings: number; requests: number }
+/** Oraliqdagi sonlar — boshqaruv panelidagi bilan bir xil hisob (chegara qoidalari: orders/signals). from — mahalliy kun boshi */
+export function countsBetween(bizId: string, from: number, to: number, now = Date.now()): Counts {
+  const days = Math.max(1, Math.ceil((to - from) / DAY_MS));
+  const c = compute(bizId, { from, to, bucket: days === 1 ? 'hour' : 'day', size: days === 1 ? 24 : days + 1 }, now);
+  return { inquiries: sum(c.inquiries), new_customers: sum(c.newLeads), missed_calls: sum(c.dyn.missed), not_called_back: c.missedCalls, bookings: sum(c.booked), requests: sum(c.opened) };
+}
 const kpi = (series: number[], prev: number[]): Kpi => ({ value: sum(series), prev: sum(prev), series });
 
 function team(biz: BusinessRow, r: Range): TeamRow[] {

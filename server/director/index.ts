@@ -7,7 +7,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { addDays, iso } from '../../src/lib/week';
 import { daysIn, periodDays, previousPeriod } from '../../src/lib/dashboard';
-import type { OrderMember } from '../../src/types';
+import type { OrderMember, RuleVia } from '../../src/types';
 import { resetConversation } from '../agent';
 import { dashboard } from '../analytics';
 import { think } from '../claude';
@@ -16,6 +16,7 @@ import { tasks, type BusinessRow } from '../db';
 import { env } from '../env';
 import { facts as notes } from '../brain/vault';
 import { funnel } from '../funnel';
+import { PALANTIR } from '../orders/history';
 import { events, MAX_ORDERS, orders } from '../orders/store';
 import {
   cleanPlan, dayLabel, fmt, isMetric, MEMBER_NAME, METRIC_KEYS, METRICS, MOVE_MEMBERS, numbersText, verdict,
@@ -168,7 +169,7 @@ function checkDue(biz: BusinessRow, numbers: Numbers, day: string): CheckedMove[
     if (!directorMoves.checked(biz.id, m.id, after, v.verdict)) return [];
     // Natija bermagan topshiriq doimiy ko'rsatmalar orasida qolib ketmasin (har mijoz javobiga qo'shiladi, joyni egallaydi):
     // yaxshilangan bo'lsa — ishlayveradi, aks holda o'chiriladi (egasi panelda qayta yoqishi mumkin)
-    if (m.orderId && v.verdict !== 'yaxshi' && orders.setActive(biz.id, m.orderId, false)) {
+    if (m.orderId && v.verdict !== 'yaxshi' && orders.setActive(biz.id, m.orderId, false, PALANTIR, 'Direktor: natija bermadi')) {
       events.add(biz.id, { member: m.member as OrderMember, orderId: m.orderId, level: 'info', title: "Direktor topshirig'i to'xtatildi", body: `${m.task} — natija bermadi (${fmt(m.metric, m.baseline)} → ${fmt(m.metric, after)})`, cameraId: null });
     }
     const note = m.memoryId ? notes.all(biz.id).find(n => n.id === m.memoryId) : undefined;
@@ -184,7 +185,7 @@ function checkDue(biz: BusinessRow, numbers: Numbers, day: string): CheckedMove[
 function closeUnmeasured(biz: BusinessRow, m: DirectorMove, day: string): CheckedMove[] {
   if (!directorMoves.unmeasured(biz.id, m.id)) return [];
   const label = METRICS[m.metric].label.toLowerCase();
-  if (m.orderId && orders.setActive(biz.id, m.orderId, false)) {
+  if (m.orderId && orders.setActive(biz.id, m.orderId, false, PALANTIR, "Direktor: natijani o'lchab bo'lmadi")) {
     events.add(biz.id, { member: m.member as OrderMember, orderId: m.orderId, level: 'info', title: "Direktor topshirig'i to'xtatildi", body: `${m.task} — natijani o'lchab bo'lmadi (${label} bo'yicha ma'lumot kelmadi)`, cameraId: null });
   }
   const note = m.memoryId ? notes.all(biz.id).find(n => n.id === m.memoryId) : undefined;
@@ -225,7 +226,7 @@ export async function runDirector(biz: BusinessRow, now = new Date()): Promise<D
  * Egasi taklifni tasdiqladi: AI xodimga doimiy topshiriq (egasiga — vazifa), xodim jurnaliga yozuv, Xotira'ga qaror.
  * Qaytadi: egasiga bir qator javob. Ikkinchi bosish — hech narsa qilmaydi
  */
-export function approveMove(biz: BusinessRow, id: string, now = new Date()): string {
+export function approveMove(biz: BusinessRow, id: string, now = new Date(), via: RuleVia = 'panel'): string {
   const m = directorMoves.get(biz.id, id);
   if (!m) throw new DirectorError('Taklif topilmadi');
   if (m.status !== 'taklif') return m.status === 'rad' ? 'Bu taklif yopilgan (yangi tahlil almashtirgan yoki rad etilgan)' : 'Allaqachon topshirilgan';
@@ -238,7 +239,7 @@ export function approveMove(biz: BusinessRow, id: string, now = new Date()): str
     taskId = tasks.create(biz.id, m.task, null, m.why ? `Direktor: ${m.why}` : 'Direktor taklifi').id;
   } else {
     const member = m.member as OrderMember;
-    orderId = orders.create(biz.id, member, m.task, { kind: 'standing' }, m.task).id;
+    orderId = orders.create(biz.id, member, m.task, { kind: 'standing' }, m.task, { by: `${biz.profile.ownerName || 'Egasi'} (Direktor taklifi)`, via }).id;
     events.add(biz.id, { member, orderId, level: 'info', title: 'Direktordan topshiriq', body: m.task, cameraId: null });
     resetConversation(biz.id);
   }

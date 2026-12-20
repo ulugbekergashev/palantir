@@ -422,7 +422,7 @@ export function mountCamera(app: Express, { asBiz, bad }: Deps): void {
     if (!cam) return;
     reset(biz, cam);
     cameras.remove(biz.id, cam.id);
-    // Shu kameraga bog'langan topshiriqlar o'chiriladi — jim ishlamay yotmasin
+    // Shu kameraga bog'langan topshiriqlar to'xtatiladi — jim ishlamay yotmasin
     orders.dropCamera(biz.id, cam.id);
     forgetWatchCache();
     shots.delete(cam.id);

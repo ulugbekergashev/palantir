@@ -262,12 +262,13 @@ export function createApp(bot: BotService) {
   // Klinika xodimi: faqat huquqi yetadigan bo'limlar (access.ts)
   app.use((req, res, next) => {
     if (!req.path.toLowerCase().startsWith('/api/')) return next();
-    const member = sessionOf(req)?.staff;
+    const s = sessionOf(req), member = s?.staff;
     if (member?.access && !staffMay(member.access, req.method, req.path.toLowerCase())) {
       return res.status(403).json({ error: "Bu bo'lim sizga ochilmagan — klinika egasidan so'rang", code: 'XODIM' });
     }
     // Javobni xodimga moslash uchun (masalan /api/staff — ulash havolalarisiz): yo'llar sessiyani qayta o'qimasin
     res.locals.staff = member ?? null;
+    res.locals.support = s?.support === true;
     next();
   });
 

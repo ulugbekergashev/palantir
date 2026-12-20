@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS inbox (
   author TEXT NOT NULL, text TEXT NOT NULL, ext_id TEXT, created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS inbox_lead ON inbox (lead_id, created_at);
+CREATE INDEX IF NOT EXISTS inbox_biz ON inbox (business_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS inbox_ext ON inbox (business_id, channel, ext_id);
 CREATE TABLE IF NOT EXISTS replies (
   id TEXT PRIMARY KEY, business_id TEXT NOT NULL, lead_id TEXT NOT NULL, channel TEXT NOT NULL, text TEXT NOT NULL,
@@ -126,12 +127,16 @@ const many = <T,>(sql: string, map: (r: Raw) => T, ...args: SQLInputValue[]): T[
   (db.prepare(sql).all(...args) as Raw[]).map(map);
 const run = (sql: string, ...args: SQLInputValue[]) => db.prepare(sql).run(...args);
 /** Alohida fayldagi jadvallar uchun (so'rovlar, xodimlar): shu baza va shu yordamchilar */
+let inTx = false;
 export const sql = {
   exec: (text: string) => db.exec(text), one, many, run, ensureColumns, nowIso, str, num,
   /** Bir nechta yozuv — hammasi yoki hech biri */
+  /** Ichma-ich chaqirilsa — tashqaridagi bitta tranzaksiya: xato bo'lsa hammasi qaytadi */
   tx<T>(work: () => T): T {
+    if (inTx) return work();
     db.exec('BEGIN IMMEDIATE');
-    try { const r = work(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+    inTx = true;
+    try { const r = work(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } finally { inTx = false; }
   },
 };
 export type Row = Raw;

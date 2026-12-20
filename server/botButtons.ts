@@ -21,6 +21,7 @@ import { OFFER_CODE } from './inbox/autonomy';
 import { OWN_CODE, ownButton } from './outreach/offer';
 import { APPROVE_CODE, REJECT_CODE, approvalKeyboard, decideApproval } from './permissions';
 import { RULE_NO, RULE_YES, decideRule, ruleHtml, ruleKeyboard } from './orders/drafts';
+import { ownerBy } from './orders/history';
 import { cancelPost, posts, publishPost } from './marketing/posts';
 import { ContentError, cancelDraft, publishDraft } from './content/factory';
 import { TargetError, cancel as cancelCampaign, launch as launchCampaign, pause as pauseCampaign } from './ads/campaigns';
@@ -86,7 +87,7 @@ export function registerButtons(bot: Telegraf, d: ButtonDeps): void {
     // Suhbatda tuzilgan qoida (orders/drafts.ts): faqat egasi yoqadi
     if (code === RULE_YES || code === RULE_NO) {
       if (!ownerBiz) return toast(ctx, 'Bu tugma eskirgan');
-      const d = decideRule(ownerBiz.id, id, code === RULE_YES);
+      const d = decideRule(ownerBiz.id, id, code === RULE_YES, ownerBy(ownerBiz, 'telegram'));
       await toast(ctx, cut(d.text, 190), d.ok ? undefined : { show_alert: true });
       if (msg && d.rule) await tg.editMessageText(ownerBiz.ownerChatId!, msg.message_id, undefined, ruleHtml(d.rule), { parse_mode: 'HTML', reply_markup: ruleKeyboard(d.rule) }).catch(ignoreUnchanged).catch(() => {});
       return;

@@ -5,8 +5,10 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { AgentEvent, AgentOrder, OrderMember, OrderSpec } from '../../src/types';
+import type { AgentEvent, AgentOrder, OrderMember, OrderSpec, RuleState } from '../../src/types';
 import { newId, sql, type Row } from '../db';
+import { PALANTIR, ruleHistory, type Who } from './history';
+import { signalState } from './signals/state';
 
 sql.exec(`
 CREATE TABLE IF NOT EXISTS agent_orders (
@@ -42,6 +44,10 @@ const toEvent = (r: Row): AgentEvent => ({
   body: String(r.body), cameraId: sql.str(r.camera_id), hasImage: !!r.image, at: String(r.at),
 });
 
+const stateOf = (o: AgentOrder): RuleState => ({ member: o.member, text: o.text, summary: o.summary, spec: o.spec, active: o.active });
+/** Yangi yoki o'zgargan mazmun */
+export type RuleBody = Pick<AgentOrder, 'member' | 'text' | 'spec' | 'summary'>;
+
 export const orders = {
   list: (bizId: string, member?: OrderMember) => member
     ? sql.many('SELECT * FROM agent_orders WHERE business_id = ? AND member = ? ORDER BY created_at', toOrder, bizId, member)
@@ -50,22 +56,65 @@ export const orders = {
   active: () => sql.many('SELECT * FROM agent_orders WHERE active = 1', r => ({ ...toOrder(r), businessId: String(r.business_id) })),
   get: (bizId: string, id: string) => sql.one('SELECT * FROM agent_orders WHERE business_id = ? AND id = ?', toOrder, bizId, id) ?? null,
   count: (bizId: string, member: OrderMember) => sql.one('SELECT COUNT(*) n FROM agent_orders WHERE business_id = ? AND member = ?', r => Number(r.n), bizId, member) ?? 0,
-  create(bizId: string, member: OrderMember, text: string, spec: OrderSpec, summary: string): AgentOrder {
-    const id = newId(10);
-    sql.run('INSERT INTO agent_orders (id, business_id, member, text, spec, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      id, bizId, member, text, JSON.stringify(spec), summary, sql.nowIso());
-    return orders.get(bizId, id)!;
+  /** restored — o'chirilgan qoida tarixdan o'z id'si bilan qaytariladi (tarixi uzilmasin) */
+  create(bizId: string, member: OrderMember, text: string, spec: OrderSpec, summary: string, who: Who, restored?: { id: string; active: boolean; note: string }): AgentOrder {
+    const id = restored?.id ?? newId(10);
+    return sql.tx(() => {
+      sql.run('INSERT INTO agent_orders (id, business_id, member, text, spec, summary, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        id, bizId, member, text, JSON.stringify(spec), summary, restored?.active === false ? 0 : 1, sql.nowIso());
+      const made = orders.get(bizId, id)!;
+      ruleHistory.add(bizId, id, 'created', who, null, stateOf(made), restored?.note ?? null);
+      return made;
+    });
   },
-  setActive: (bizId: string, id: string, active: boolean) => sql.run('UPDATE agent_orders SET active = ? WHERE business_id = ? AND id = ?', active ? 1 : 0, bizId, id).changes > 0,
-  remove: (bizId: string, id: string) => sql.run('DELETE FROM agent_orders WHERE business_id = ? AND id = ?', bizId, id).changes > 0,
+  /** O'zgartirish: qoida o'sha (id, tarix), mazmuni yangi. Hisob yangidan: eski qoidaning natijasi va «oxirgi marta»si yangisiniki emas */
+  change(bizId: string, id: string, v: RuleBody & { active?: boolean }, who: Who, note: string | null = null): AgentOrder | null {
+    const old = orders.get(bizId, id);
+    if (!old) return null;
+    return sql.tx(() => {
+      sql.run('UPDATE agent_orders SET member = ?, text = ?, spec = ?, summary = ?, active = ?, created_at = ?, last_run_at = NULL, last_result = NULL, hits = 0 WHERE business_id = ? AND id = ?',
+        v.member, v.text, JSON.stringify(v.spec), v.summary, v.active === false ? 0 : 1, sql.nowIso(), bizId, id);
+      const now = orders.get(bizId, id)!;
+      signalState.forget(id);
+      ruleHistory.add(bizId, id, 'changed', who, stateOf(old), stateOf(now), note);
+      return now;
+    });
+  },
+  /** Qaytadi: holat haqiqatan o'zgardimi (allaqachon shunday bo'lsa — tarixga bo'sh qator yozilmaydi) */
+  setActive(bizId: string, id: string, active: boolean, who: Who, note: string | null = null): boolean {
+    const old = orders.get(bizId, id);
+    if (!old || old.active === active) return false;
+    return sql.tx(() => {
+      sql.run('UPDATE agent_orders SET active = ? WHERE business_id = ? AND id = ?', active ? 1 : 0, bizId, id);
+      // To'xtab turgan paytdagi voqealar qayta yoqilganda birdan yog'ilmasin
+      if (active) signalState.restart(id);
+      ruleHistory.add(bizId, id, active ? 'started' : 'stopped', who, stateOf(old), { ...stateOf(old), active }, note);
+      return true;
+    });
+  },
+  remove(bizId: string, id: string, who: Who): boolean {
+    const old = orders.get(bizId, id);
+    if (!old) return false;
+    return sql.tx(() => {
+      sql.run('DELETE FROM agent_orders WHERE business_id = ? AND id = ?', bizId, id);
+      signalState.forget(id);
+      ruleHistory.add(bizId, id, 'deleted', who, stateOf(old), null);
+      return true;
+    });
+  },
   /** Ishladi: vaqti, natijasi (qisqa) va soni */
   ran: (id: string, result: string) =>
     sql.run('UPDATE agent_orders SET last_run_at = ?, last_result = ?, hits = hits + 1 WHERE id = ?', sql.nowIso(), result.slice(0, MAX_RESULT), id),
   /** Bajarilmadi: sababi yoziladi, lekin «bajarildi» deb belgilanmaydi (vaqti o'tib ketmagan bo'lsa — qayta uriniladi) */
   failed: (id: string, reason: string) => sql.run('UPDATE agent_orders SET last_result = ? WHERE id = ?', `Bajarilmadi: ${reason}`.slice(0, MAX_RESULT), id),
-  /** Kamera o'chirildi: unga bog'langan topshiriqlar o'chiriladi (jim ishlamay yotmasin) */
-  dropCamera: (bizId: string, cameraId: string) =>
-    sql.run("UPDATE agent_orders SET active = 0 WHERE business_id = ? AND json_extract(spec, '$.cameraId') = ?", bizId, cameraId),
+  /** Tekshiruv yana ishladi (aytadigan narsa bo'lmasa ham): eski «Bajarilmadi» belgisi turib qolmasin */
+  recovered: (id: string) => sql.run("UPDATE agent_orders SET last_result = NULL WHERE id = ? AND last_result LIKE 'Bajarilmadi:%'", id),
+  /** Belgilangan soatda tekshirildi, aytadigan narsa yo'q: «necha marta ishladi» hisobiga kirmaydi */
+  noted: (id: string, result: string) => sql.run('UPDATE agent_orders SET last_run_at = ?, last_result = ? WHERE id = ?', sql.nowIso(), result.slice(0, MAX_RESULT), id),
+  /** Kamera o'chirildi: unga bog'langan topshiriqlar to'xtatiladi (jim ishlamay yotmasin) */
+  dropCamera(bizId: string, cameraId: string): void {
+    for (const o of orders.list(bizId)) if ('cameraId' in o.spec && o.spec.cameraId === cameraId) orders.setActive(bizId, o.id, false, PALANTIR, "Kamera o'chirilgan");
+  },
   /**
    * Egasining doimiy ko'rsatmalari — shu xodimning ko'rsatmasiga qo'shiladi (har mijoz javobiga ham — jami MAX_STANDING_CHARS gacha).
    * Sig'masa — eng yangilari olinadi (keyingi gap avvalgisini aniqlashtiradi), tartibi — berilgan ketma-ketlikda

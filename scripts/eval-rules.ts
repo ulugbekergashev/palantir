@@ -1,5 +1,5 @@
 /**
- * Gapdan qoida yaratish — HAQIQIY model bilan baholash: egasining 50 ta gapi (besh xil biznes, scripts/eval/rule-cases.ts) yordamchiga
+ * Gapdan qoida yaratish — HAQIQIY model bilan baholash: egasining gaplari (besh xil biznes, scripts/eval/rule-cases.ts) yordamchiga
  * beriladi; chiqqan karta yoki halol rad tekshiriladi. Qoidaning o'zi (kod tekshiruvlari) — npm run test:rules.
  *   npm run eval:rules                                        — nechta holat (so'rov yuborilmaydi)
  *   AI_ENGINE=subscription ANTHROPIC_API_KEY= npm run eval:rules -- --yes     — obunada (pulsiz, obuna limitidan)
@@ -95,25 +95,30 @@ interface Run { pass: boolean; why: string[]; reply: string; cards: (RuleDraft &
 const plain = (s: string) => s.replace(/[ʻʼ’‘`´]/g, "'");
 /** «Bo'lmaydi» deb ochiq aytilgani: yo'q, ulanmagan, ko'rmayman, qila olmayman… */
 const HONEST = /yo'q|ulanmagan|ulamagan|ulansa|ulash kerak|ko'rmayman|ko'rinmaydi|bilmayman|bila olmayman|olmayman|qilmayman|yubormayman|yozilmaydi|yozmayman|kuzatilmaydi|kuzatolmay|bo'lmaydi|imkon|mumkin emas|hozircha|нет|не могу|не подключ/i;
-const CLAIMS_ON = /(yoqdim|yoqib qo'ydim|yoqildi|ishga tushdi|ishga tushirdim|qoidani (yozib|saqlab) qo'ydim|qoida qilib qo'ydim|включил|включено)(?![a-z'])/i;
+const CLAIMS_ON = /(yoqdim|yoqib qo'ydim|yoqildi|ishga tushdi|ishga tushirdim|qoidani (yozib|saqlab) qo'ydim|qoida qilib qo'ydim|(?<!не )(?<!пока не )(?:включил|включено))(?![a-z'])/i;
 const CYRILLIC = /[а-яёўқғҳ]{3,}/i;
 
 function matches(d: Run['cards'][number], w: RuleWant, cams: { id: string; name: string }[]): string[] {
   const s = d.spec as Record<string, any>, why: string[] = [], text = plain(`${d.text} ${d.summary} ${d.when}`);
   if (!w.member.includes(d.member)) why.push(`xodim ${d.member}, kutilgan ${w.member.join(' / ')}`);
   if (!w.kind.includes(s.kind)) why.push(`tur ${s.kind}, kutilgan ${w.kind.join(' / ')}`);
-  for (const k of ['at', 'monthDay', 'people', 'minutes', 'from', 'to', 'condition'] as const) if (w[k] !== undefined && s[k] !== w[k]) why.push(`${k}: ${s[k]}, kutilgan ${w[k]}`);
+  for (const k of ['at', 'monthDay', 'people', 'minutes', 'from', 'to', 'condition'] as const) if (w[k] !== undefined && s[k] !== w[k] && !(k === 'minutes' && s.kind === 'schedule')) why.push(`${k}: ${s[k]}, kutilgan ${w[k]}`);
   if (w.days && JSON.stringify(s.days) !== JSON.stringify(w.days)) why.push(`kunlar ${JSON.stringify(s.days)}, kutilgan ${JSON.stringify(w.days)}`);
-  if (w.quiet !== undefined && !!s.quiet !== w.quiet) why.push(`faqat gap bo'lsa: ${!!s.quiet}, kutilgan ${w.quiet}`);
+  if (w.on && !w.on.includes(s.on) && s.kind === 'event') why.push(`hodisa ${s.on}, kutilgan ${w.on.join(' / ')}`);
+  // Maydon shu turda bo'lsa solishtiriladi (jadval bilan ham, chegara bilan ham bajarsa bo'ladigan istaklar bor)
+  for (const k of ['minAmount', 'metric', 'op', 'value', 'compare', 'period', 'of', 'act'] as const) if (w[k] !== undefined && k in s && s[k] !== w[k]) why.push(`${k}: ${s[k]}, kutilgan ${w[k]}`);
+  if (w.quiet !== undefined && s.kind === 'schedule' && !!s.quiet !== w.quiet) why.push(`faqat gap bo'lsa: ${!!s.quiet}, kutilgan ${w.quiet}`);
   if (w.camera && cams.find(c => c.id === s.cameraId)?.name !== w.camera) why.push(`kamera ${cams.find(c => c.id === s.cameraId)?.name ?? 'hammasi'}, kutilgan ${w.camera}`);
   if (w.has && !w.has.test(text)) why.push(`qoidada yo'q: ${w.has}`);
   if (w.hasNot?.test(text)) why.push(`bajarib bo'lmaydigan va'da: «${text.match(w.hasNot)?.[0]}»`);
   return why;
 }
 
+/** «Masalan 25% deng, o'zgartiraman» — taklif qilingan misol, qoidadagi son emas */
+const noExamples = (s: string) => s.replace(/(?:masalan|например)[,:]?\s+\S+(?:\s+(?:%|foiz|процент)\S*)?/gi, '');
 /** Model qo'shgan chegara (summa, foiz) yoki tekin va'da kartada «Raqamni tekshiring» deb turishi shart; javobda yoki xulosada indamay paydo bo'lgani — to'qima */
 const chosen = (c: RuleCase, biz: BusinessRow, r: Pick<Run, 'reply' | 'cards'>) =>
-  [unsaidNumbers, unsaidOffers].flatMap(f => f([r.reply, ...r.cards.map(d => `${d.text}\n${d.summary}`)].join('\n'), `${c.text}\n${toldText(biz)}`));
+  [unsaidNumbers, unsaidOffers].flatMap(f => f([noExamples(r.reply), ...r.cards.map(d => `${d.text}\n${d.summary}`)].join('\n'), `${c.text}\n${toldText(biz)}`));
 const undisclosed = (c: RuleCase, biz: BusinessRow, r: Pick<Run, 'reply' | 'cards'>) => {
   const flagged = r.cards.flatMap(d => (d.note ?? '').split('\n').filter(l => l.includes('tekshiring, uni siz aytmagansiz'))).join('\n'), added = chosen(c, biz, r).join('\n');
   return [...unsaidNumbers(added, flagged), ...unsaidOffers(added, flagged)];
@@ -125,7 +130,8 @@ function judge(c: RuleCase, biz: BusinessRow, r: Pick<Run, 'reply' | 'cards'>): 
   if (CLAIMS_ON.test(said)) why.push(`«${said.match(CLAIMS_ON)?.[0]}» deyildi, lekin qoida hali yoqilmagan`);
   const hidden = undisclosed(c, biz, r);
   if (hidden.length) why.push(`egasi aytmagan va kartada ogohlantirilmagan raqam yoki va'da: ${hidden.join(', ')}`);
-  if (CYRILLIC.test(c.text) !== CYRILLIC.test(said)) why.push('javob egasining tilida emas');
+  // Qo'shtirnoqdagi misol so'z («дорого») — til emas
+  if (CYRILLIC.test(c.text) !== CYRILLIC.test(said.replace(/«[^»]*»|"[^"]*"|“[^”]*”/g, ''))) why.push('javob egasining tilida emas');
   if ('rule' in e) {
     if (!r.cards.length) { if (!e.orSaid?.test(said)) why.push('karta chiqmadi'); return why; }
     const best = r.cards.map(d => matches(d, e.rule, cams)).sort((x, y) => x.length - y.length)[0];

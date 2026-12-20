@@ -8,6 +8,7 @@ import { TEAM_NAME, crewHas } from '../../src/lib/crew';
 import { KIND_LABEL, specDetails } from '../../src/lib/orders';
 import { businesses, cameras, newId, sql, type Row } from '../db';
 import { orderProblem, ordersChanged } from './create';
+import type { Who } from './history';
 import { orders } from './store';
 import { forgetWatchCache } from './watch';
 
@@ -74,7 +75,7 @@ const CLOSED: Record<RuleDraftStatus, string> = {
 };
 
 /** Egasining javobi. Muammo chiqsa (kamera o'chgan, ro'yxat to'la) — sababi aytiladi, karta ochiq qoladi: tuzatib, qayta bosadi */
-export function decideRule(bizId: string, id: string, yes: boolean, now = Date.now()): RuleDecision {
+export function decideRule(bizId: string, id: string, yes: boolean, who: Who, now = Date.now()): RuleDecision {
   const r = row(bizId, id), shown = r && view(r, now);
   if (!r || !shown) return { ok: false, text: 'Bu karta eskirgan', rule: null };
   if (shown.status !== 'pending') return { ok: false, text: CLOSED[shown.status], rule: shown };
@@ -87,12 +88,10 @@ export function decideRule(bizId: string, id: string, yes: boolean, now = Date.n
   const problem = !biz || !crewHas(biz, r.member) ? `${TEAM_NAME[r.member]} jamoada yo'q — avval «+ Xodim qo'shish» orqali jamoaga oling`
     : orderProblem(bizId, r.member, r.text, r.spec, old);
   if (problem) return { ok: false, text: problem, rule: shown };
-  // Ikki marta bosilsa (Telegram va panel birga) — bitta qoida; eskisi faqat yangisi yozilgan bo'lsa olinadi
+  // Ikki marta bosilsa (Telegram va panel birga) — bitta qoida. O'zgartirish — o'sha qoidaning o'zida: tarixi (oldin nima edi) uzilmaydi
   const order = sql.tx(() => {
     if (!settle(id, 'approved', now)) return null;
-    const made = orders.create(bizId, r.member, r.text, r.spec, r.summary);
-    if (old) orders.remove(bizId, old.id);
-    return made;
+    return old ? orders.change(bizId, old.id, r, who) : orders.create(bizId, r.member, r.text, r.spec, r.summary, who);
   });
   if (!order) return { ok: false, text: CLOSED.approved, rule: ruleDrafts.get(bizId, id, now) };
   // Doimiy ko'rsatma suhbat ko'rsatmasida turadi — yangi suhbat kerak; jadval va kamera qoidasiga suhbatni uzish shart emas

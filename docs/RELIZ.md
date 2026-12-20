@@ -1,5 +1,12 @@
 Klinikalar shu kechasi o'zi yangilanadi. Yangilanishdan keyin biror narsa ishlamasa — Palantir o'zi oldingi nashrga qaytadi.
 
+## 0.4.47 da yangi
+
+- **Shart bo'lganda o'zi aytadi:** «mijozga yarim soat javob yozilmasa ayt», «mijoz qimmat deb yozsa ayt», «bir kunda 5 tadan ko'p qo'ng'iroq o'tkazib yuborilsa ayt», «murojaat odatdagidan kamaysa ayt» deysiz — Palantir yarim daqiqada bir tekshirib turadi va shart bajarilganda yozadi. Buni dastur o'zi hisoblaydi, AI limitingiz ketmaydi.
+- **Xabarga ko'mmaydi:** ketma-ket voqealar bitta xabarga jamlanadi, tundagisi ertalab keladi. Hech biri yo'qolmaydi. Kartada bu qoida o'tgan hafta necha marta ishlagan bo'lardi — oldindan ko'rasiz.
+- **Qoidalar tarixi:** xodimning «Topshiriqlar» sahifasida «Tarix» bor — kim, qachon, nimani o'zgartirgani va oldin nima edi. «Qaytarish» bilan oldingi holatga qaytadi.
+- **Pul zonasi yopiq:** to'laydigan, o'tkazadigan yoki sotib oladigan qoida saqlanmaydi. To'lov kunini eslatadigani — mumkin.
+
 ## 0.4.46 da yangi
 
 - **Istagingizni gap bilan ayting:** Telegram'da, ovozda yoki panel suhbatida «har kuni kechqurun javobsiz mijoz bo'lsa ayt» yoki «lid 3 dollardan oshsa reklamani to'xtat» deysiz — Palantir mos AI xodimni tanlab, karta ko'rsatadi: kim, qachon, nima qiladi. «Ha, yoqilsin»ni bosganingizdan keyingina ishlaydi. Yoqilgan qoida xodimning «Topshiriqlar» sahifasida turadi, u yerda o'chirasiz.

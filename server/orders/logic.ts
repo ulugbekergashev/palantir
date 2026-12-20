@@ -4,6 +4,10 @@
  */
 import type { Camera, OrderMember, OrderSpec, WatchCondition } from '../../src/types';
 import { inZone, type Box } from '../camera/sessions';
+import { toSignal } from './signals/spec';
+import { inWindow } from './window';
+
+export { inWindow };
 
 /** AI ko'zi shundan tez-tez qaramaydi (har qarash — pulli so'rov) */
 export const MIN_LOOK_EVERY = 15;
@@ -27,16 +31,6 @@ const MIN_HOLD_MS = 10_000;
 const REPEAT_MS = 60 * 60_000;
 /** Detektor bir-ikki kadrda odamni ko'rmay qolsa (egildi, to'sildi) holat uzilmaydi: shart shuncha vaqt bajarilmasagina — tugadi */
 export const GRACE_MS = 30_000;
-
-const minuteOf = (d: Date) => d.getHours() * 60 + d.getMinutes();
-const toMin = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
-
-/** Vaqt oralig'ida: from–to (kechasi ham bo'ladi: 21:00–07:00). Oraliq berilmagan — har doim */
-export function inWindow(from: string | null, to: string | null, at: Date): boolean {
-  if (!from || !to) return true;
-  const m = minuteOf(at), a = toMin(from), b = toMin(to);
-  return a <= b ? m >= a && m < b : m >= a || m < b;
-}
 
 export const conditionHolds = (c: WatchCondition, count: number, people: number): boolean =>
   c === 'empty' ? count === 0 : c === 'crowd' ? count >= people : count >= 1;
@@ -65,9 +59,11 @@ export const countIn = (cam: Camera, zoneId: string | null, people: Box[]): numb
   return zone ? people.filter(p => inZone(p, zone)).length : people.length;
 };
 
+/** Hodisa, chegara va jimlikni kod tekshiradi; ishni (act) mijoz, so'rov, vazifa va raqamlarni o'qiy oladigan xodim bajaradi */
+const SIGNALS = ['event', 'limit', 'silence'] as const;
 /** Har xodimga qaysi topshiriq turlari */
 export const KINDS: Record<OrderMember, OrderSpec['kind'][]> = {
-  qabulxona: ['standing', 'schedule'], yordamchi: ['standing', 'schedule'], tahlilchi: ['standing', 'schedule'], kuzatuvchi: ['watch', 'look', 'standing'], marketolog: ['standing', 'schedule'],
+  qabulxona: ['standing', 'schedule', ...SIGNALS], yordamchi: ['standing', 'schedule', ...SIGNALS], tahlilchi: ['standing', 'schedule', ...SIGNALS], kuzatuvchi: ['watch', 'look', 'standing'], marketolog: ['standing', 'schedule'],
   kontent: ['standing', 'schedule'], target: ['standing', 'schedule'],
 };
 
@@ -90,8 +86,14 @@ export function toSpec(member: OrderMember, j: Record<string, unknown>, cams: Ca
   const cam = cams.find(c => c.id === j.camera_id) ?? null;
   const zone = cam?.zones.find(z => z.id === j.zone_id) ?? null;
   const from = time(j.from), to = time(j.to);
+  // Oraliqning bitta uchi berilsa, jim «har doim»ga aylanib qolmasin: egasi «09:00 dan» degan bo'lsa, tunda ham xabar kelardi
+  if (!!from !== !!to && !time(j.at) && kind !== 'standing' && kind !== 'schedule') return { ok: false, question: question || 'Soat nechadan nechagacha — oraliqning ikkala uchi kerak.' };
   const window = from && to ? { from, to } : { from: null, to: null };
   if (kind === 'standing') return { ok: true, spec: { kind }, summary };
+  if (kind === 'event' || kind === 'limit' || kind === 'silence') {
+    const s = toSignal(kind, j);
+    return s.ok ? { ok: true, spec: s.spec, summary } : { ok: false, question: question || s.question };
+  }
   if (kind === 'schedule') {
     const at = time(j.at);
     if (!at) return { ok: false, question: 'Soat nechada bajarsin?' };
@@ -121,16 +123,17 @@ function monthSlot(now: Date, back: number, monthDay: number, h: number, m: numb
 
 /**
  * «HH:MM» vaqti keldimi va hali bajarilmadimi (sof funksiya): bugun, monthDay berilsa — oyning shu kuni (o'tgan oyniki ham: oxirgi kun
- * ishi keyingi oyning boshiga o'tib qolsa). catchUpMs — vaqtidan keyin qancha kechikish mumkin
+ * ishi keyingi oyning boshiga o'tib qolsa). catchUpMs — vaqtidan keyin qancha kechikish mumkin. Qaytadi: o'sha payt yoki null
  */
-export function dueAt(at: string, days: number[], lastRunAt: string | null, now: Date, catchUpMs = CATCH_UP_MS, monthDay?: number): boolean {
-  if (!monthDay && days.length && !days.includes(weekday(now))) return false;
+export function dueSlot(at: string, days: number[], lastRunAt: string | null, now: Date, catchUpMs = CATCH_UP_MS, monthDay?: number): number | null {
+  if (!monthDay && days.length && !days.includes(weekday(now))) return null;
   const [h, m] = at.split(':').map(Number);
   const slots = monthDay ? [monthSlot(now, 0, monthDay, h, m), monthSlot(now, 1, monthDay, h, m)]
     : [new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).getTime()];
   const t = now.getTime();
-  return slots.some(slot => t >= slot && t - slot < catchUpMs && (!lastRunAt || Date.parse(lastRunAt) < slot));
+  return slots.find(slot => t >= slot && t - slot < catchUpMs && (!lastRunAt || Date.parse(lastRunAt) < slot)) ?? null;
 }
+export const dueAt = (...a: Parameters<typeof dueSlot>): boolean => dueSlot(...a) !== null;
 
 /** «Faqat gap bo'lsa yoz» topshirig'ida model «aytadigan narsa yo'q» dedi (orders/run.ts QUIET_NOTE). Boshqa har qanday matn — hisobot */
 const QUIET = /^[\s*_`«»"'“”]*jim[\s*_`«»"'“”.!]*$/i;

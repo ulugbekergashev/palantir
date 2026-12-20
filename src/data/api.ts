@@ -10,7 +10,7 @@ import type { AutoReply, Business, ChatEntry, DirectorView, Doc, GoalView, Inbox
 
 import type { ClientCardView, LeadRequest, RequestKind, StaffAccess, StaffMember } from '../types';
 import type { SmmView } from '../types';
-import type { AdPlan, AdsView, AgentEvent, AgentOrder, HrView, BrandAnswers, ContentBrand, ContentDraft, ContentSettings, ContentSource, ContentVideo, EventMember, PlanItem, ResultsView, VideoScene, MarketingPost, OrderMember, OrderSpec, RuleDraft, PostView } from '../types';
+import type { AdPlan, AdsView, AgentEvent, AgentOrder, HrView, BrandAnswers, ContentBrand, ContentDraft, ContentSettings, ContentSource, ContentVideo, EventMember, PlanItem, ResultsView, VideoScene, MarketingPost, OrderMember, OrderSpec, RuleDraft, RuleHistoryItem, PostView } from '../types';
 
 export interface ContentView {
   settings: ContentSettings; sources: ContentSource[]; drafts: ContentDraft[]; running: boolean;
@@ -271,6 +271,9 @@ export const api = {
   parseOrder: (member: OrderMember, text: string) => call<{ parsed: { ok: true; spec: OrderSpec; summary: string } | { ok: false; question: string } }>('/orders/parse', { body: { member, text } }),
   createOrder: (o: { member: OrderMember; text: string; spec: OrderSpec; summary: string }) => call<{ order: AgentOrder }>('/orders', { body: o }),
   setOrderActive: (id: string, active: boolean) => call<{ order: AgentOrder }>(`/orders/${id}`, { method: 'PATCH', body: { active } }),
+  /** Qoidalar tarixi va oldingi holatga qaytarish */
+  orderHistory: (member: OrderMember) => call<{ items: RuleHistoryItem[] }>(`/orders/history?member=${member}`),
+  restoreOrder: (historyId: string) => call<{ order: AgentOrder }>(`/orders/history/${historyId}/restore`, { body: {} }),
   deleteOrder: (id: string) => call<{ ok: true }>(`/orders/${id}`, { method: 'DELETE' }),
   /** Suhbatda tuzilgan qoida: yoqilsinmi. ok: false — yoqilmadi, text — sababi (karta hozirgi holatda qaytadi) */
   decideRule: (id: string, yes: boolean) => call<{ ok: boolean; text: string; rule: RuleDraft }>(`/orders/drafts/${id}`, { body: { yes } }),
