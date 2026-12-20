@@ -6,6 +6,7 @@ Klinikalar shu kechasi o'zi yangilanadi. Yangilanishdan keyin biror narsa ishlam
 - **Xabarga ko'mmaydi:** ketma-ket voqealar bitta xabarga jamlanadi, tundagisi ertalab keladi. Hech biri yo'qolmaydi. Kartada bu qoida o'tgan hafta necha marta ishlagan bo'lardi — oldindan ko'rasiz.
 - **Qoidalar tarixi:** xodimning «Topshiriqlar» sahifasida «Tarix» bor — kim, qachon, nimani o'zgartirgani va oldin nima edi. «Qaytarish» bilan oldingi holatga qaytadi.
 - **Pul zonasi yopiq:** to'laydigan, o'tkazadigan yoki sotib oladigan qoida saqlanmaydi. To'lov kunini eslatadigani — mumkin.
+- **Ishonch bosqichi:** bir turdagi xabarni (kelishilgan kunni eslatish yoki jim qolgan mijoz) ketma-ket 10 marta o'zgartirmay yuborsangiz, Palantir «endi o'zim yozaymi?» deb so'raydi. «Ha» desangiz, shu turini tugmasiz yozadi: kuniga 5 tagacha, kechasi emas, «yozmang» degan mijozga hech qachon. Kechki xabarda kimga nima yozganini ko'rasiz, bir gap bilan to'xtatasiz.
 
 ## 0.4.46 da yangi
 
