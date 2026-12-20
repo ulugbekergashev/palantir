@@ -47,7 +47,7 @@ check('akkaunt o\'chirilgan, botni ochmagan, cheklov — tushunarli', () => {
 check('notanish xato — o\'zgarishsiz', () => assert.equal(tgErrorText(new Error('ETIMEDOUT')), 'ETIMEDOUT'));
 
 console.log('\n# Bloklagan mijoz kartasi');
-const biz = businesses.create('sinov-blok', hashPassword('sinov-parol-1'), emptyBusiness('Cerebro', 'Xizmat'));
+const biz = businesses.create('sinov-blok', hashPassword('sinov-parol-1'), emptyBusiness('Palantir', 'Xizmat'));
 const lead = leads.fromTelegram(biz.id, '647202923', 'Бахор', 'AbdurasulovaBahor', NO_LINK_SOURCE, null);
 const req = {
   id: 'r1', leadId: lead.id, kind: 'callback', status: 'open', phone: null, name: null, summary: "Mijoz telefon orqali bog'lana olmadi",
@@ -90,9 +90,9 @@ check('blokdan chiqardi (Telegram aytdi) — yechiladi', () => {
 console.log('\n# Yordamchi o\'z botini biladi');
 check('bot ulanmagan — blok yo\'q', () => { setBotIdentity(null); assert.equal(botBlock(), ''); });
 check('bot nomi va @username, qidiruvdan topilishi — ko\'rsatmada', () => {
-  setBotIdentity({ username: 'ulugbekassistantaibot', name: 'Cerebro' });
+  setBotIdentity({ username: 'ulugbekassistantaibot', name: 'Palantir' });
   const t = botBlock();
-  assert.ok(t.includes('@ulugbekassistantaibot') && t.includes('«Cerebro»'), t);
+  assert.ok(t.includes('@ulugbekassistantaibot') && t.includes('«Palantir»'), t);
   assert.ok(t.includes(NO_LINK_SOURCE) && /Telegram search/.test(t), t);
 });
 
