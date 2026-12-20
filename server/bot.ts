@@ -41,6 +41,7 @@ import { isBlockedError, tgErrorText } from './inbox/tgErrors';
 import { NO_LINK_SOURCE, setBotIdentity } from './botIdentity';
 import { linkStaff, listOpen, requestReply, staffText, teamOutlet } from './requests/telegram';
 import { MAX_LOOK_CAMERAS, lookAt, lookRequest, shotCaption } from './camera/ask';
+import { ruleDrafts, ruleHtml, ruleKeyboard } from './orders/drafts';
 import { events } from './orders/store';
 import { remoteUrl } from './remote';
 import { ComputerError, computerModeOf, modeEnabled, openLoginWindow, runningJob, stopJob } from './computer/jobs';
@@ -73,6 +74,8 @@ export interface BotService {
   sendVoice(chatId: string, audio: { ogg: Buffer } | { wav: Buffer }, caption: string): Promise<void>;
   /** Pul yozuvi kartasini hozirgi holatga keltiradi (panelda tasdiqlangan bo'lsa ham Telegramdagi tugma yo'qoladi) */
   refreshMoney(bizId: string, id: string): Promise<void>;
+  /** Qoida kartasini hozirgi holatga keltiradi (panelda yoki og'zaki «ha» bilan hal bo'lsa ham tugmalari yo'qoladi) */
+  refreshRule(bizId: string, id: string): Promise<void>;
   /** Yordamchi javobi (matn va hujjat, rasm kabi narsalari) egasining Telegram'iga — telefon qo'ng'irog'ida so'ralgan ish natijasi */
   deliverReply(biz: BusinessRow, text: string, artifacts: Artifact[]): Promise<void>;
   /** Birinchi kun suhbatini egasining Telegram'ida boshlaydi (ulash ustasi «Egasidan so'rash»): bo'shliqlar, keyin tayyor savollar */
@@ -94,7 +97,7 @@ export function createBot(): BotService {
     const off = () => Promise.reject(new Error("Telegram bot ulanmagan (BOT_TOKEN yo'q)"));
     return {
       enabled: false, username: () => null, start: async () => {}, stop: () => {},
-      sendFollowup: off, cancelFollowup: off, remindTask: async () => {}, sendText: async () => {}, sendVoice: async () => {}, refreshMoney: async () => {},
+      sendFollowup: off, cancelFollowup: off, remindTask: async () => {}, sendText: async () => {}, sendVoice: async () => {}, refreshMoney: async () => {}, refreshRule: async () => {},
       deliverReply: off,
       startInterview: off, prepareDay: async () => {}, syncCommands: async () => {},
     };
@@ -122,6 +125,12 @@ export function createBot(): BotService {
       const e = row ? entryView(row) : a.entry;
       const msg = await tg.sendMessage(chat, moneyText(e), { parse_mode: 'HTML', reply_markup: moneyKeyboard(e) });
       moneyEntries.setOwnerMessage(biz.id, e.id, msg.message_id);
+    } else if (a.type === 'rule') {
+      const rule = ruleDrafts.get(biz.id, a.rule.id) ?? a.rule;
+      // Og'zaki «ha» bilan yoqildi yoki tuzatildi: yangi karta emas — oldingisi yangilanadi
+      if (rule.status !== 'pending') return refreshRule(biz.id, rule.id);
+      const msg = await tg.sendMessage(chat, ruleHtml(rule), { parse_mode: 'HTML', reply_markup: ruleKeyboard(rule) });
+      ruleDrafts.setOwnerMessage(biz.id, rule.id, msg.message_id);
     } else if (a.type === 'camera') {
       const image = a.shot.eventId ? events.image(biz.id, a.shot.eventId) : null;
       if (image) await tg.sendPhoto(chat, { source: image, filename: 'kadr.jpg' }, { caption: shotCaption(a.shot) });
@@ -773,6 +782,14 @@ export function createBot(): BotService {
       .catch(ignoreUnchanged).catch(err => console.error('[bot] pul yozuvi:', (err as Error).message));
   }
 
+  async function refreshRule(bizId: string, id: string) {
+    const biz = businesses.byId(bizId);
+    const rule = ruleDrafts.get(bizId, id), messageId = ruleDrafts.row(bizId, id)?.ownerMessageId;
+    if (!biz?.ownerChatId || !rule || !messageId) return;
+    await tg.editMessageText(biz.ownerChatId, messageId, undefined, ruleHtml(rule), { parse_mode: 'HTML', reply_markup: ruleKeyboard(rule) })
+      .catch(ignoreUnchanged).catch(err => console.error('[bot] qoida kartasi:', (err as Error).message));
+  }
+
   async function refreshFollowup(bizId: string, id: string) {
     const biz = businesses.byId(bizId);
     const o = outbound.get(bizId, id);
@@ -905,6 +922,7 @@ export function createBot(): BotService {
     enabled: true,
     syncCommands: () => tg.setMyCommands(commandList()).then(() => {}, () => {}),
     refreshMoney,
+    refreshRule,
     username: () => username,
     /**
      * Botni ishga tushiradi va ishlab turishini ta'minlaydi. Qaytadi: bot tanilganda (Telegram birinchi marta javob berganda).

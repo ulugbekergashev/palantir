@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Banknote, Cctv, Check, CheckCircle2, Download, Eye, FileText, Loader2, RotateCcw, Send, Users, X } from 'lucide-react';
-import type { Artifact, CameraShot, Doc, MoneyEntry, MoneyStatus, Outbound, Task } from '../types';
+import { Banknote, Cctv, Check, CheckCircle2, Download, Eye, FileText, Loader2, RotateCcw, ScrollText, Send, Users, X } from 'lucide-react';
+import type { Artifact, CameraShot, Doc, MoneyEntry, MoneyStatus, Outbound, RuleDraft, RuleDraftStatus, Task } from '../types';
 import { api } from '../data/api';
+import { TEAM_NAME } from '../lib/crew';
 import { download } from '../lib/download';
 import { dueLabel } from '../lib/week';
 import { useEventImage } from './Journal';
@@ -87,6 +88,46 @@ export function MoneyCard({ entry, notify, onChange }: { entry: MoneyEntry; noti
         )}
       </div>
     </div>
+  );
+}
+
+const RULE_STATE: Record<Exclude<RuleDraftStatus, 'pending'>, { text: string; tone: string }> = {
+  approved: { text: "Yoqildi — xodim sahifasidagi «Topshiriqlar»da ko'rinadi", tone: 'text-emerald-700' },
+  rejected: { text: 'Yoqilmadi', tone: 'text-slate-400' },
+  expired: { text: 'Eskirgan — qoidani qaytadan ayting', tone: 'text-slate-400' },
+  superseded: { text: 'Tuzatildi — yangi karta pastda', tone: 'text-slate-400' },
+};
+
+/** Egasining gapidan tuzilgan qoida: «Ha» bosilmaguncha ishlamaydi. Xodimga boradigan matn to'liq ko'rinadi */
+export function RuleCard({ rule, notify, onChange }: { rule: RuleDraft; notify: Notify; onChange: (r: RuleDraft) => void }) {
+  const [busy, run] = useAction(notify);
+  const decide = (yes: boolean) => run(yes ? 'yes' : 'no', async () => {
+    const r = await api.decideRule(rule.id, yes);
+    onChange(r.rule);
+    notify(r.text, !r.ok);
+  });
+  return (
+    <section aria-label={`Qoida: ${rule.summary}`} className="rounded-2xl border border-slate-200 bg-white p-3.5">
+      <div className="flex items-start gap-2 text-sm font-bold text-slate-800"><ScrollText className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" /><span>{rule.summary}</span></div>
+      <dl className="mt-2 space-y-1 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
+        <div className="flex gap-2"><dt className="w-16 shrink-0 text-slate-400">Kim</dt><dd>{TEAM_NAME[rule.member]}</dd></div>
+        <div className="flex gap-2"><dt className="w-16 shrink-0 text-slate-400">Qachon</dt><dd>{rule.when}</dd></div>
+        <div className="flex gap-2"><dt className="w-16 shrink-0 text-slate-400">Matni</dt><dd className="whitespace-pre-line">{rule.text}</dd></div>
+        {rule.replaces && <div className="flex gap-2"><dt className="w-16 shrink-0 text-slate-400">O'rniga</dt><dd>{rule.replaces}</dd></div>}
+      </dl>
+      {rule.note && <p className="mt-2 whitespace-pre-line text-xs text-amber-700">{rule.note}</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {rule.status === 'pending' ? (
+          <>
+            <Button size="sm" variant="primary" disabled={!!busy} onClick={() => decide(true)}>
+              {busy === 'yes' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Ha, yoqilsin
+            </Button>
+            <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => decide(false)}><X className="h-3.5 w-3.5" /> Yo'q</Button>
+            <span className="text-xs text-slate-400">Hali ishlamayapti. O'zgartirish uchun shu yerga yozing</span>
+          </>
+        ) : <span className={`text-xs font-bold ${RULE_STATE[rule.status].tone}`}>{RULE_STATE[rule.status].text}</span>}
+      </div>
+    </section>
   );
 }
 
@@ -184,6 +225,7 @@ export function ArtifactView({ a, notify, onChange, now }: {
     case 'money': return <MoneyCard entry={a.entry} notify={notify} onChange={e => onChange({ type: 'money', entry: e })} />;
     case 'task': return <TaskChip task={a.task} notify={notify} now={now} onChange={t => onChange({ type: 'task', task: t })} />;
     case 'camera': return <ShotCard shot={a.shot} />;
+    case 'rule': return <RuleCard rule={a.rule} notify={notify} onChange={r => onChange({ type: 'rule', rule: r })} />;
     // Eski yozuvlardagi olib tashlangan turlar (post) — ko'rsatilmaydi
     default: return null;
   }

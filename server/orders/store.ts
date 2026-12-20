@@ -81,9 +81,9 @@ export const orders = {
     }
     return kept;
   },
-  /** Yangi doimiy ko'rsatma qolganlari bilan birga sig'adimi (sig'masa — eskilaridan biri jim tushib qolardi) */
-  standingFits(bizId: string, member: OrderMember, text: string): boolean {
-    const used = orders.list(bizId, member).filter(o => o.active && o.spec.kind === 'standing').reduce((n, o) => n + o.text.length, 0);
+  /** Yangi doimiy ko'rsatma qolganlari bilan birga sig'adimi (sig'masa — eskilaridan biri jim tushib qolardi). exceptId — o'rni bosiladigani */
+  standingFits(bizId: string, member: OrderMember, text: string, exceptId?: string): boolean {
+    const used = orders.list(bizId, member).filter(o => o.active && o.id !== exceptId && o.spec.kind === 'standing').reduce((n, o) => n + o.text.length, 0);
     return used + text.length <= MAX_STANDING_CHARS;
   },
 };

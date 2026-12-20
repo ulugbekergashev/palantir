@@ -45,6 +45,10 @@ export interface ToolCtx {
   ownerSaid?: string;
   /** Egasi shu chaqiruvni Ruxsatlar jadvalining «So'rasin» tasdig'i bilan allaqachon tasdiqlagan (permissions.ts decideApproval) */
   approved?: boolean;
+  /** Shu javobda tuzilgan qoida kartalari (orders/tools.ts): taklif va tasdiq bitta javobda bo'lmaydi — egasi avval kartani ko'radi */
+  ruleDrafts?: string[];
+  /** Doimiy ko'rsatma o'zgardi: shu javobdan keyin suhbat yangidan boshlanadi (agent.ts), keyingi gapdayoq yangi ko'rsatma ishlaydi */
+  newSession?: boolean;
 }
 
 /** Begona matn o'qildi: belgi va manbasi */

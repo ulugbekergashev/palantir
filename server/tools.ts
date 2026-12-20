@@ -20,6 +20,7 @@ import { iso, stamp } from '../src/lib/week';
 import { MAX_OFFERINGS, mergeOfferings } from '../src/lib/prices';
 import { filterOptions } from './brain/index';
 import { LIMITS as BRAIN_LIMITS, PAGE_CHARS, sameQuestion } from './brain/logic';
+import { knownText } from './brain/known';
 import { facts as notes, mirrorDocument, refresh as refreshVault, vault as knowledge } from './brain/vault';
 import { businesses, inbox, leads, newId, outbound, replies, tasks } from './db';
 import { optOuts } from './serviceStore';
@@ -45,6 +46,7 @@ import { SMM_DEFS } from './smm/tools';
 import { ADS_DEFS } from './ads/tools';
 import { NUMBER_DEFS } from './numbersTools';
 import { OUTCALL_DEFS } from './voice/outcallTools';
+import { RULE_DEFS } from './orders/tools';
 import { ToolError, assertOwnNumbers, assertOwnWords, def, markStrangers, type ToolCtx, type ToolDef } from './toolkit';
 import { TEAM_NAME, crewHas, crewLicensed, type CrewMember } from '../src/lib/crew';
 import { events } from './orders/store';
@@ -63,9 +65,6 @@ const clean = (s: string | null | undefined) => (s?.trim() ? s.trim() : null);
 /** Bitta gapda qo'shiladigan mijozlar chegarasi (internetdan qidirib qo'shganda ham) */
 const MAX_LEADS_PER_TURN = 20;
 
-/** Allaqachon bilimda bor matn (profil, faktlar, faol sahifalar): undagi raqam va havola qayta yozilsa, egasi uni qayta aytishi shart emas */
-const knownText = (ctx: ToolCtx): string => [JSON.stringify((businesses.byId(ctx.biz.id) ?? ctx.biz).profile), ...notes.all(ctx.biz.id).map(n => n.text),
-  ...knowledge.list(ctx.biz.id, 'page').filter(p => p.status === 'active').map(p => `${p.question}\n${p.answer}`)].join('\n');
 const taskView = (t: Task) => ({ id: t.id, title: t.title, due_at: t.dueAt, status: t.status, notes: t.notes, ...(t.leadId ? { customer_id: t.leadId } : {}), ...(t.callTo ? { phone_call: true } : t.spoken ? { voice_message: true } : {}) });
 const leadView = (l: ReturnType<typeof leads.list>[number]) => ({
   id: l.id, name: l.name, phone: l.phone, username: l.username, stage: l.stage, note: l.note, source: l.source,
@@ -306,12 +305,12 @@ It takes a minute or two. Afterwards tell the owner in one or two sentences what
   }),
 
   remember: def({
-    description: 'Save a lasting record in the business memory (e.g. "Yetkazib berish bepul 200 000 so\'mdan", "Hujjatlarda direktor: A. Karimov"). Use it when the owner says to remember something or states a stable fact worth keeping. Not for one-off tasks. kind: "qaror" — a decision the owner made (what and why), "qoida" — a rule that always applies, "fakt" — terms, requisites, how things work, "afzallik" — how the owner likes things done, "odat" — a recurring routine, "kontakt" — a partner, supplier or useful person. tags: 1–3 short lowercase topic words (e.g. "narx", "yetkazish").',
+    description: 'Save a lasting record in the business memory (e.g. "Yetkazib berish bepul 200 000 so\'mdan", "Hujjatlarda direktor: A. Karimov"). Use it when the owner says to remember something or states a stable fact worth keeping. Not for one-off tasks, and not for how Palantir or its AI employees should act from now on (that is propose_rule). kind: "qaror" — a decision the owner made (what and why), "qoida" — a rule of the business for its people and customers, "fakt" — terms, requisites, how things work, "afzallik" — how the owner likes things done, "odat" — a recurring routine, "kontakt" — a partner, supplier or useful person. tags: 1–3 short lowercase topic words (e.g. "narx", "yetkazish").',
     input: z.object({ fact: short(500), kind: z.enum(['qaror', 'qoida', 'fakt', 'afzallik', 'odat', 'kontakt']).optional(), tags: z.array(short(30)).max(6).optional() }),
     run: (i, ctx) => {
       // Saqlangan fakt har bir keyingi suhbatga kiradi — begona matn (rasmdagi yozuv, mijozning xabari) shu yo'l bilan doimiy ko'rsatmaga aylanmasin
       assertOwnWords(ctx);
-      assertOwnNumbers(ctx, i.fact, knownText(ctx));
+      assertOwnNumbers(ctx, i.fact, knownText(ctx.biz));
       return { saved: notes.add(ctx.biz.id, i.fact, { kind: i.kind, tags: i.tags, by: 'Siz (suhbatda)', source: 'suhbat' }) };
     },
   }),
@@ -331,7 +330,7 @@ It takes a minute or two. Afterwards tell the owner in one or two sentences what
     run: (i, ctx) => {
       // Narxlar modelning tizim ko'rsatmasida turadi — begona matn shu yo'l bilan narxga aylanmasin
       assertOwnWords(ctx);
-      assertOwnNumbers(ctx, i.items.map(x => x.name).join('\n'), knownText(ctx));
+      assertOwnNumbers(ctx, i.items.map(x => x.name).join('\n'), knownText(ctx.biz));
       // ctx.biz — suhbat boshidagi nusxa: profil shu orada panelda o'zgargan bo'lishi mumkin
       const fresh = businesses.byId(ctx.biz.id) ?? ctx.biz;
       const merged = mergeOfferings(fresh.profile.offerings, i.items, () => newId(8));
@@ -370,7 +369,7 @@ It takes a minute or two. Afterwards tell the owner in one or two sentences what
     run: (i, ctx) => {
       // Sahifa mijozlarga javobda ishlatiladi — begona matn shu yo'l bilan tasdiqlangan bilimga aylanmasin
       assertOwnWords(ctx);
-      assertOwnNumbers(ctx, `${i.title}\n${i.text}`, knownText(ctx));
+      assertOwnNumbers(ctx, `${i.title}\n${i.text}`, knownText(ctx.biz));
       const pages = knowledge.list(ctx.biz.id, 'page').filter(p => p.status === 'active');
       const old = i.page_id ? pages.find(p => p.id === i.page_id) : null;
       if (i.page_id && !old) throw new ToolError(`Topilmadi: ${i.page_id}`);
@@ -431,11 +430,11 @@ const schemaOf = (s: z.ZodType) => {
 const isCrmTool = (name: string) => Object.hasOwn(CRM_DEFS, name);
 
 /**
- * Har xodimning asboblari. base — Yordamchi (vazifa, mijoz, hujjat, xotira, raqamlar, so'rovlar, kompyuter, klinika) — Tahlilchi
+ * Har xodimning asboblari. rules — gapdan qoida tuzish: faqat egasi bilan suhbatda (jadvaldagi xodim o'ziga qoida yozmaydi). base — Yordamchi (vazifa, mijoz, hujjat, xotira, raqamlar, so'rovlar, kompyuter, klinika) — Tahlilchi
  * topshiriqlari ham shu bilan bajariladi; qolganlari — o'z xodimiga tegishli: jamoada bo'lmasa, Yordamchida ham yo'q.
  * Qabulxona — mijozga yozish (draft_followup); uning topshiriqlari base bilan ham ishlaydi (mijozlar, yozishmalar, raqamlar)
  */
-export type ToolGroup = 'base' | 'qabulxona' | 'kontent' | 'target' | 'marketolog' | 'kuzatuvchi' | 'rekruter' | 'murabbiy';
+export type ToolGroup = 'base' | 'rules' | 'qabulxona' | 'kontent' | 'target' | 'marketolog' | 'kuzatuvchi' | 'rekruter' | 'murabbiy';
 const SPECIALISTS = ['qabulxona', 'kontent', 'target', 'marketolog', 'kuzatuvchi', 'rekruter', 'murabbiy'] as const;
 type Specialist = (typeof SPECIALISTS)[number];
 /** SMM-menejer (kontent): kalendar va dizayn — eski «content_plan» (sanasiz ro'yxat) o'rniga smm_calendar (bir ishga ikki reja bo'lmasin) */
@@ -448,16 +447,16 @@ const OWNED_ELSEWHERE: Record<string, Specialist> = { clinic_cameras: 'kuzatuvch
 export const toolOwner = (name: string): Specialist | null => OWNED_ELSEWHERE[name] ?? SPECIALISTS.find(m => Object.hasOwn(GROUP_DEFS[m], name)) ?? null;
 
 /** Egasi bilan suhbat: Yordamchi asboblari va jamoaga olingan mutaxassislarniki */
-export const chatGroups = (biz: { crew: string | null }): ToolGroup[] => ['base', ...SPECIALISTS.filter(m => crewHas(biz, m))];
+export const chatGroups = (biz: { crew: string | null }): ToolGroup[] => ['base', 'rules', ...SPECIALISTS.filter(m => crewHas(biz, m))];
 /** Topshiriqni bajaruvchi xodim — faqat o'z asboblari bilan (Qabulxona — mijozlar va yozishmalarni ham o'qiydi: base) */
 export const memberGroups = (m: CrewMember): ToolGroup[] =>
   (m === 'qabulxona' ? ['base', 'qabulxona'] : (SPECIALISTS as readonly string[]).includes(m) ? [m as Specialist] : ['base']);
 
 /** Claude'ga beriladigan asboblar ro'yxati (API ham, obuna ham — subscription/tools.ts — shu ro'yxatni oladi). crm — DentaCRM ulangan biznes */
-export function ownerToolDefs(crm: boolean, groups: ToolGroup[] = ['base', ...SPECIALISTS], computer = false): [string, ToolDef<z.ZodType>][] {
+export function ownerToolDefs(crm: boolean, groups: ToolGroup[] = ['base', 'rules', ...SPECIALISTS], computer = false): [string, ToolDef<z.ZodType>][] {
   const on = (g: ToolGroup) => groups.includes(g);
   return Object.entries({
-    ...(on('base') ? { ...BASE_DEFS, ...NUMBER_DEFS, ...REQUEST_DEFS, ...WORK_DEFS } : {}), ...(on('qabulxona') ? QABULXONA_DEFS : {}),
+    ...(on('base') ? { ...BASE_DEFS, ...NUMBER_DEFS, ...REQUEST_DEFS, ...WORK_DEFS } : {}), ...(on('rules') ? RULE_DEFS : {}), ...(on('qabulxona') ? QABULXONA_DEFS : {}),
     ...(on('kuzatuvchi') ? CAMERA_DEFS : {}), ...(on('kontent') ? KONTENT_DEFS : {}), ...(on('base') || on('kontent') ? BRAND_DEFS : {}), ...(on('target') ? ADS_DEFS : {}), ...(on('rekruter') ? HR_DEFS : {}), ...(on('murabbiy') ? TRAIN_DEFS : {}),
     ...(on('base') && computer ? COMPUTER_DEFS : {}), ...(on('base') && devEnabled() ? DEV_DEFS : {}), ...(on('marketolog') && marketingEnabled() ? MARKETING_DEFS : {}), ...(on('base') && crm ? Object.fromEntries(Object.entries(CRM_DEFS).filter(([n]) => !OWNED_ELSEWHERE[n] || on(OWNED_ELSEWHERE[n]))) : {}),
   }) as [string, ToolDef<z.ZodType>][];
@@ -492,10 +491,10 @@ function journal(name: string, input: unknown, ctx: ToolCtx): void {
 
 /**
  * Natijasida begona matn bo'lmaydigan asboblar: egasi yoki model hozir yozgani (vazifa, fakt, sahifa, hujjat, qoralama) va tizim ma'lumoti
- * (bo'sh vaqtlar, raqamlar). Qolgan hammasi — mijoz ismi, izohi, yozishmasi, CRM'dagi bemor, kamera, internet, kompyuterdagi sahifa —
+ * (bo'sh vaqtlar, raqamlar, egasining qoidalari). Qolgan hammasi — mijoz ismi, izohi, yozishmasi, CRM'dagi bemor, kamera, internet, kompyuterdagi sahifa —
  * begona matn: chaqirilgach shu javobda bilimga yozish yopiladi (toolkit.ts: assertOwnWords). Yangi asbob — standart bo'yicha begona
  */
-const OWN_DATA_TOOLS = new Set(['create_task', 'remember', 'forget', 'save_prices', 'read_page', 'write_page', 'create_document', 'draft_followup', 'free_slots', 'business_numbers', 'computer_stop', 'code_task', 'code_stop', 'code_build']);
+const OWN_DATA_TOOLS = new Set(['create_task', 'remember', 'forget', 'save_prices', 'read_page', 'write_page', 'create_document', 'draft_followup', 'free_slots', 'business_numbers', 'rules_overview', 'propose_rule', 'confirm_rule', 'switch_rule', 'computer_stop', 'code_task', 'code_stop', 'code_build']);
 
 /**
  * Katta asbob (video, brend-buk, hujjat) limit tufayli bajarilmadi: faqat shu asbob o'sha kirish bilan navbatga qo'yiladi — limit
@@ -515,7 +514,7 @@ function deferTool(name: string, input: unknown, ctx: ToolCtx, e: PausedError): 
 export async function runTool(name: string, input: unknown, ctx: ToolCtx): Promise<ToolOutcome> {
   // Klinika asboblari faqat DentaCRM ulangan biznesda ishlaydi (ro'yxatda bo'lmasa ham chaqirilishi mumkin)
   if (isCrmTool(name) && !crmConnected(ctx.biz.id)) return { content: "DentaCRM ulanmagan — egasi panel → Ulanishlar'da ulashi kerak", isError: true };
-  const all: Record<string, ToolDef<z.ZodType>> = { ...DEFS, ...OUTCALL_DEFS, ...NUMBER_DEFS, ...REQUEST_DEFS, ...WORK_DEFS, ...HR_DEFS, ...TRAIN_DEFS, ...CAMERA_DEFS, ...KONTENT_DEFS, ...BRAND_DEFS, ...ADS_DEFS, ...COMPUTER_DEFS, ...(devEnabled() ? DEV_DEFS : {}), ...MARKETING_DEFS, ...CRM_DEFS };
+  const all: Record<string, ToolDef<z.ZodType>> = { ...DEFS, ...RULE_DEFS, ...OUTCALL_DEFS, ...NUMBER_DEFS, ...REQUEST_DEFS, ...WORK_DEFS, ...HR_DEFS, ...TRAIN_DEFS, ...CAMERA_DEFS, ...KONTENT_DEFS, ...BRAND_DEFS, ...ADS_DEFS, ...COMPUTER_DEFS, ...(devEnabled() ? DEV_DEFS : {}), ...MARKETING_DEFS, ...CRM_DEFS };
   const d = Object.hasOwn(all, name) ? all[name] : undefined;
   if (!d) return { content: `Noma'lum asbob: ${name}`, isError: true };
   // Mutaxassis jamoada emas — uning ishi qilinmaydi (ro'yxatda bo'lmasa ham chaqirilishi mumkin: eski suhbat, obuna)

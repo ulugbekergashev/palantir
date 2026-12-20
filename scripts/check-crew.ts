@@ -167,8 +167,8 @@ console.log("\n# Asboblar xodim bo'yicha (3-bosqich)");
     assert.equal(toolOwner('create_task'), null);
   });
   check("suhbatda — Yordamchi va jamoadagi mutaxassislar; topshiriqda — faqat bajaruvchiniki", () => {
-    assert.deepEqual(chatGroups({ crew: JSON.stringify({ hired: ['direktor', 'yordamchi', 'kontent'], dismissed: [] }) }), ['base', 'qabulxona', 'kontent'], 'AI administrator — doim jamoada (B1)');
-    assert.deepEqual(chatGroups({ crew: null }), ['base', 'qabulxona', 'kontent', 'target', 'marketolog', 'kuzatuvchi', 'rekruter', 'murabbiy'], 'eski baza — hammasi');
+    assert.deepEqual(chatGroups({ crew: JSON.stringify({ hired: ['direktor', 'yordamchi', 'kontent'], dismissed: [] }) }), ['base', 'rules', 'qabulxona', 'kontent'], 'AI administrator — doim jamoada (B1)');
+    assert.deepEqual(chatGroups({ crew: null }), ['base', 'rules', 'qabulxona', 'kontent', 'target', 'marketolog', 'kuzatuvchi', 'rekruter', 'murabbiy'], 'eski baza — hammasi');
     assert.deepEqual(memberGroups('kontent'), ['kontent']);
     assert.deepEqual(memberGroups('tahlilchi'), ['base']);
     assert.deepEqual(memberGroups('qabulxona'), ['base', 'qabulxona'], "Qabulxona topshirig'i mijozlar va yozishmalarni ham o'qiydi");

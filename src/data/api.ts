@@ -9,7 +9,7 @@ import type { AutoReply, Business, ChatEntry, DirectorView, Doc, GoalView, Inbox
 
 import type { ClientCardView, LeadRequest, RequestKind, StaffAccess, StaffMember } from '../types';
 import type { SmmView } from '../types';
-import type { AdPlan, AdsView, AgentEvent, AgentOrder, HrView, BrandAnswers, ContentBrand, ContentDraft, ContentSettings, ContentSource, ContentVideo, EventMember, PlanItem, ResultsView, VideoScene, MarketingPost, OrderMember, OrderSpec, PostView } from '../types';
+import type { AdPlan, AdsView, AgentEvent, AgentOrder, HrView, BrandAnswers, ContentBrand, ContentDraft, ContentSettings, ContentSource, ContentVideo, EventMember, PlanItem, ResultsView, VideoScene, MarketingPost, OrderMember, OrderSpec, RuleDraft, PostView } from '../types';
 
 export interface ContentView {
   settings: ContentSettings; sources: ContentSource[]; drafts: ContentDraft[]; running: boolean;
@@ -269,6 +269,8 @@ export const api = {
   createOrder: (o: { member: OrderMember; text: string; spec: OrderSpec; summary: string }) => call<{ order: AgentOrder }>('/orders', { body: o }),
   setOrderActive: (id: string, active: boolean) => call<{ order: AgentOrder }>(`/orders/${id}`, { method: 'PATCH', body: { active } }),
   deleteOrder: (id: string) => call<{ ok: true }>(`/orders/${id}`, { method: 'DELETE' }),
+  /** Suhbatda tuzilgan qoida: yoqilsinmi. ok: false — yoqilmadi, text — sababi (karta hozirgi holatda qaytadi) */
+  decideRule: (id: string, yes: boolean) => call<{ ok: boolean; text: string; rule: RuleDraft }>(`/orders/drafts/${id}`, { body: { yes } }),
   runOrder: (id: string) => call<{ result: string }>(`/orders/${id}/run`, { body: {} }),
   agentEvents: (member: OrderMember, cameraId?: string) => call<{ events: AgentEvent[] }>(`/agents/${member}/events${cameraId ? `?camera=${cameraId}` : ''}`),
   results: () => call<ResultsView>('/results'),

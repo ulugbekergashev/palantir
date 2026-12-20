@@ -35,6 +35,7 @@ export const PERM_ACTIONS: readonly PermAction[] = [
   { id: 'tasks', member: 'yordamchi', title: "Vazifa va eslatma qo'shish, o'zgartirish", tools: ['create_task', 'update_task'], levels: ALL },
   { id: 'leads', member: 'yordamchi', title: "Mijoz kartasini qo'shish va o'zgartirish", tools: ['save_lead', 'update_lead'], levels: ALL },
   { id: 'memory', member: 'yordamchi', title: 'Bilimga yozish: fakt, narx, sahifa', hint: 'Mijozlarga javobda shu bilim ishlatiladi', tools: ['remember', 'forget', 'save_prices', 'write_page'], levels: ALL },
+  { id: 'rules', member: 'yordamchi', title: 'Gapingizdan qoida tuzish', hint: "Qoida «Ha» demaguningizcha ishlamaydi; to'xtatish doim ochiq", tools: ['propose_rule', 'confirm_rule'], levels: DRAFT_ONLY },
   { id: 'documents', member: 'yordamchi', title: 'Hujjat yozish', hint: 'Shartnoma, xat, buyruq…', tools: ['create_document'], levels: ALL },
   { id: 'requests', member: 'yordamchi', title: "Xodimlarga so'rov ochish va yopish", hint: "Masalan, «bemorga qo'ng'iroq qiling» kartasi", tools: ['open_request', 'close_request'], levels: ALL },
   { id: 'money_drafts', member: 'yordamchi', title: "To'lov va xarajat yozuvi (DentaCRM)", hint: 'Qoralama — yozishni siz tugma bilan tasdiqlaysiz', tools: ['record_payment', 'record_expense', 'pay_doctor'], levels: DRAFT_ONLY },

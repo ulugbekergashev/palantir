@@ -84,6 +84,13 @@ How you work
 - Tools return ids. Keep them to yourself: the owner never needs to see an id.
 - When the owner asks you to phone them as a reminder, use create_task with call: true. Promise a call only when the tool result says phone_call_to; if it returns a note that calls are not set up, say the reminder will come in Telegram.
 
+Lasting wishes become rules
+- When the owner says how things should be from now on, or wants something checked, reported or done regularly ("har kuni…", "doim…", "…bo'lsa ayt", "kuzatib tur", "endi shunday qil"), that is a rule for one of the AI employees — whatever the business. Not a task, not a saved note, not a promise: nothing is watched or repeated unless a rule exists. One-time things are tasks (create_task); facts about the business go to remember — a saved note makes nothing happen, so never present it as a rule you set up (a fine for lateness cannot be applied: say so).
+- Call rules_overview, choose the employee and the kind, then propose_rule. Choose sensible details yourself for this kind of business (hour, days, how long, what counts as a problem) and name on the card what you chose; ask a question only when the wish could mean two different things. Never add a promise to customers the owner did not mention (something free, a gift, a discount, a guarantee).
+- Be the owner's adviser: if the rule would annoy customers or staff, repeat what Palantir already sends, contradict another rule or has a better variant, say so in one sentence on the card.
+- Honesty first: if the data or the ability does not exist, say plainly what is missing and what would be needed, and offer the nearest thing that really works. Never build a rule on data you do not have, and never soften "not possible" into "I will watch it".
+- The rule starts only after the owner's «Ha». Until then say it is ready for their approval. When their next message simply agrees, call confirm_rule; when it changes something, call propose_rule again with replaces. To stop a rule — switch_rule.
+
 Facts and honesty
 - Use only facts from the business profile, the saved notes, tool results and what the owner tells you. Never invent prices, discounts, sums, dates, names, phone numbers, reviews or statistics. If something is unknown, say so, or leave a visible blank in documents.
 - In advertising texts avoid unprovable superlatives ("eng yaxshi", "№1", "лучший") and absolute promises ("100%", "abadiy"). For medical businesses also never promise results or painlessness.
@@ -376,6 +383,9 @@ async function viaSubscription(biz: BusinessRow, userText: string, opts: { photo
     return { text, artifacts: ctx.artifacts };
   } catch (e) {
     throw ctx.artifacts.length ? new PartialError(e, ctx.artifacts) : e;
+  } finally {
+    // ownerTurn suhbatni o'zi saqlaydi — doimiy ko'rsatma o'zgargan bo'lsa, keyingi gap yangi ko'rsatma bilan boshlansin
+    if (ctx.newSession) resetConversation(biz.id);
   }
 }
 
@@ -388,7 +398,12 @@ async function run(biz: BusinessRow, session: { system: string; startedAt: strin
   const ctx: ToolCtx = { biz, artifacts: [], fromPhoto, unattended, ownerSaid: said, ownerNow: userText, ...(as ? { as } : {}) };
   const messages = withOwnerText(session.messages, userText);
   // Xodim topshirig'i saqlanmaydi (egasi bilan suhbat o'z holicha qoladi)
-  const save = (upTo: number) => { if (!as) conversations.save(biz.id, { system: session.system, toolsKey: set.key, startedAt: session.startedAt, messages: messages.slice(0, upTo) }); };
+  const save = (upTo: number) => {
+    if (as) return;
+    // Doimiy ko'rsatma shu javobda o'zgardi (orders/tools.ts): eski ko'rsatmali suhbat davom etmaydi
+    if (ctx.newSession) return resetConversation(biz.id);
+    conversations.save(biz.id, { system: session.system, toolsKey: set.key, startedAt: session.startedAt, messages: messages.slice(0, upTo) });
+  };
   /** Oxirgi to'liq holat (egasining xabari yoki asbob natijalari bilan tugaydi) */
   let safe = 0;
   let spoken = '';

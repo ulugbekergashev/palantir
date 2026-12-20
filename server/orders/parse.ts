@@ -28,7 +28,7 @@ const SYSTEM = `You turn a business owner's instruction to one of their AI emplo
 
 Kinds of order:
 - standing: a rule the employee always follows in its work (how to talk to customers, what to never promise, what to mention). Nothing is scheduled.
-- schedule: something the employee does at a fixed time (at "HH:MM", on days 1=Monday … 7=Sunday, empty list = every day), and reports the result to the owner.
+- schedule: something the employee does at a fixed time (at "HH:MM", on days 1=Monday … 7=Sunday, empty list = every day), and reports the result to the owner. month_day — once a month on that day (1–31, 31 = the last day of the month), 0 = not monthly. quiet — true only when the owner wants to hear only if something is wrong or found («faqat muammo bo'lsa ayt»); otherwise false.
 - watch: a camera rule checked continuously by the person detector, free and instant. condition: crowd (at least \`people\` persons), linger (someone stays — use people=1), empty (nobody there), presence (any person appears). \`minutes\` — how long the condition must hold before alerting (0 = at once). from/to — only within this time window ("" = always; a window may cross midnight). camera_id/zone_id — "" means all cameras / the whole frame.
 - look: AI vision looks at the camera frame and checks something a person detector cannot (cleanliness, uniform, a door left open, cash on the desk, a patient waiting without staff). Either at a fixed time (at, days) or every every_min minutes (at least ${MIN_LOOK_EVERY}) within from/to. look_question — the check as a yes/no question in Uzbek, where "yes" means something is wrong and the owner must be told.
 
@@ -41,13 +41,13 @@ const SCHEMA = {
   properties: {
     kind: { type: 'string', enum: ['standing', 'schedule', 'watch', 'look', 'unclear'] },
     summary: { type: 'string' }, question_to_owner: { type: 'string' },
-    at: { type: 'string' }, days: { type: 'array', items: { type: 'integer' } },
+    at: { type: 'string' }, days: { type: 'array', items: { type: 'integer' } }, month_day: { type: 'integer' }, quiet: { type: 'boolean' },
     camera_id: { type: 'string' }, zone_id: { type: 'string' },
     condition: { type: 'string', enum: ['crowd', 'linger', 'empty', 'presence', 'none'] },
     people: { type: 'integer' }, minutes: { type: 'integer' }, from: { type: 'string' }, to: { type: 'string' },
     every_min: { type: 'integer' }, look_question: { type: 'string' },
   },
-  required: ['kind', 'summary', 'question_to_owner', 'at', 'days', 'camera_id', 'zone_id', 'condition', 'people', 'minutes', 'from', 'to', 'every_min', 'look_question'],
+  required: ['kind', 'summary', 'question_to_owner', 'at', 'days', 'month_day', 'quiet', 'camera_id', 'zone_id', 'condition', 'people', 'minutes', 'from', 'to', 'every_min', 'look_question'],
   additionalProperties: false,
 };
 

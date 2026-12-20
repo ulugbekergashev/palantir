@@ -4,19 +4,19 @@
  */
 import express, { type Express, type Request, type Response } from 'express';
 import { z } from 'zod';
-import type { OrderMember } from '../../src/types';
 import { AiLimitError } from '../claude';
 import type { BotService } from '../bot';
 import { cameras, type BusinessRow } from '../db';
-import { resetConversation } from '../agent';
 import { cameraFrame } from '../camera/routes';
 import { maskImage } from '../camera/stream';
 import { askFrame, suggestZones } from './look';
-import { MIN_LOOK_EVERY, conditionHolds, countIn, inWindow } from './logic';
+import { orderProblem, ordersChanged } from './create';
+import { decideRule } from './drafts';
+import { conditionHolds, countIn, inWindow } from './logic';
 import { parseOrder } from './parse';
 import { runLook, runScheduled } from './run';
-import { EVENTS_PAGE, MAX_ORDERS, STANDING_LIMIT, events, orders } from './store';
-import { forgetWatchCache, frameState } from './watch';
+import { EVENTS_PAGE, events, orders } from './store';
+import { frameState } from './watch';
 
 type Handler = (req: Request, res: Response) => unknown;
 interface Deps {
@@ -33,7 +33,7 @@ const Days = z.array(z.number().int().min(1).max(7)).max(7);
 const Id = z.string().max(20);
 const SpecSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('standing') }),
-  z.object({ kind: z.literal('schedule'), at: HHMM, days: Days }),
+  z.object({ kind: z.literal('schedule'), at: HHMM, days: Days, monthDay: z.number().int().min(1).max(31).optional(), quiet: z.boolean().optional() }),
   z.object({
     kind: z.literal('watch'), cameraId: Id.nullable(), zoneId: Id.nullable(), condition: z.enum(['crowd', 'linger', 'empty', 'presence']),
     people: z.number().int().min(1).max(40), minutes: z.number().int().min(0).max(1440), from: HHMM.nullable(), to: HHMM.nullable(),
@@ -51,8 +51,6 @@ const ProfileSchema = z.object({ profile: z.string().trim().max(600) });
 
 export function mountOrders(app: Express, { asBiz, bad, fail, bot }: Deps): void {
   const aiError = (res: Response, e: unknown) => (e instanceof AiLimitError ? res.status(429).json({ error: "Bugungi AI chegarasi tugadi — ertaga yana ishlaydi." }) : fail(res, e, 502));
-  /** Topshiriq o'zgardi: kamera qoidalari darhol yangisini ko'rsin, suhbat esa yangi ko'rsatma bilan boshlansin */
-  const changed = (bizId: string, orderId?: string) => { forgetWatchCache(orderId); resetConversation(bizId); };
 
   app.get('/api/orders', asBiz((req, res, biz) => {
     const m = Member.safeParse(req.query.member);
@@ -69,34 +67,34 @@ export function mountOrders(app: Express, { asBiz, bad, fail, bot }: Deps): void
     const p = CreateSchema.safeParse(req.body);
     if (!p.success) return bad(res, p.error);
     const { member, text, spec, summary } = p.data;
-    if (orders.count(biz.id, member) >= MAX_ORDERS) return res.status(400).json({ error: `Bitta xodimga ${MAX_ORDERS} tadan ko'p topshiriq berilmaydi` });
-    if (spec.kind === 'standing' && !orders.standingFits(biz.id, member as OrderMember, text)) {
-      return res.status(400).json({ error: `Doimiy ko'rsatmalar to'ldi (jami ${STANDING_LIMIT} belgigacha) — keraksizini o'chiring yoki qisqartiring, aks holda eskisi e'tiborga olinmay qoladi` });
-    }
-    const camOnly = spec.kind === 'watch' || spec.kind === 'look';
-    if (camOnly && member !== 'kuzatuvchi') return res.status(400).json({ error: 'Kamera topshirig\'i faqat Kuzatuvchiga' });
-    if (camOnly && spec.cameraId) {
-      const cam = cameras.get(biz.id, spec.cameraId);
-      if (!cam) return res.status(400).json({ error: 'Kamera topilmadi' });
-      if (spec.kind === 'watch' && spec.zoneId && !cam.zones.some(z => z.id === spec.zoneId)) return res.status(400).json({ error: 'Zona topilmadi' });
-    }
-    if (spec.kind === 'look' && !spec.at && spec.everyMin < MIN_LOOK_EVERY) return res.status(400).json({ error: `AI ko'zi ${MIN_LOOK_EVERY} daqiqadan tez-tez qaramaydi` });
-    const order = orders.create(biz.id, member as OrderMember, text, spec, summary);
-    changed(biz.id);
+    const problem = orderProblem(biz.id, member, text, spec);
+    if (problem) return res.status(400).json({ error: problem });
+    const order = orders.create(biz.id, member, text, spec, summary);
+    ordersChanged(biz.id);
     res.json({ order });
+  }));
+
+  // Suhbatda tuzilgan qoida kartasi: «Ha, yoqilsin» yoki «Yo'q» (Telegram tugmasi bilan bir xil — kim oldin bossa)
+  app.post('/api/orders/drafts/:id', asBiz((req, res, biz) => {
+    const p = z.object({ yes: z.boolean() }).safeParse(req.body);
+    if (!p.success) return bad(res, p.error);
+    const d = decideRule(biz.id, String(req.params.id), p.data.yes);
+    if (!d.rule) return res.status(404).json({ error: d.text });
+    void bot.refreshRule(biz.id, d.rule.id);
+    res.json({ ok: d.ok, text: d.text, rule: d.rule });
   }));
 
   app.patch('/api/orders/:id', asBiz((req, res, biz) => {
     const p = z.object({ active: z.boolean() }).safeParse(req.body);
     if (!p.success) return bad(res, p.error);
     if (!orders.setActive(biz.id, String(req.params.id), p.data.active)) return res.status(404).json({ error: 'Topilmadi' });
-    changed(biz.id, String(req.params.id));
+    ordersChanged(biz.id, String(req.params.id));
     res.json({ order: orders.get(biz.id, String(req.params.id)) });
   }));
 
   app.delete('/api/orders/:id', asBiz((req, res, biz) => {
     if (!orders.remove(biz.id, String(req.params.id))) return res.status(404).json({ error: 'Topilmadi' });
-    changed(biz.id, String(req.params.id));
+    ordersChanged(biz.id, String(req.params.id));
     res.json({ ok: true });
   }));
 

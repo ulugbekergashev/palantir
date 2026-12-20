@@ -217,6 +217,30 @@ try {
   ok("topshiriq: ro'yxatda — tushunchasi, vaqti va yoqish tugmasi", await visible(page.getByText('Har kuni 08:30 da kun rejangizni yuboraman.')) && await page.getByText(/Jadval · 08:30 · har kuni/).isVisible());
   await shot('05c-topshiriqlar', true);
 
+  console.log('\n# Gapdan qoida: karta suhbatda');
+  ai.owner = messages => {
+    const last = messages[messages.length - 1];
+    if (Array.isArray(last.content) && last.content.some(b => b.type === 'tool_result')) return { content: [{ type: 'text', text: 'Qoida kartasi tayyor, «Ha» desangiz yoqaman.' }], stop: 'end_turn' };
+    return { content: [{ type: 'tool_use', id: 'toolu_ui_rule', name: 'propose_rule', input: {
+      employee: 'yordamchi', kind: 'schedule', rule: "Bugungi ochiq vazifalarni tekshir: muddati o'tgani bo'lsa — nomi va necha kun kechikkanini yoz", summary: "Har kuni muddati o'tgan vazifalarni tekshiradi, bo'lsa — aytadi",
+      needs: ['tasks'], at: '23:50', only_if_needed: true, advice: "Soat 23:50 ni o'zim tanladim, boshqa vaqt kerak bo'lsa ayting.",
+    } }], stop: 'tool_use' };
+  };
+  await go('yordamchi/suhbat');
+  await send("Har kuni muddati o'tgan vazifa bo'lsa menga ayt");
+  const ruleCard = page.getByRole('region', { name: /^Qoida: Har kuni muddati o'tgan/ });
+  ok("qoida kartasi: kim, qachon, matni, maslahat va «Hali ishlamayapti»", await visible(ruleCard, 15000) && await ruleCard.getByText(/23:50/).first().isVisible()
+    && await ruleCard.getByText('Hali ishlamayapti', { exact: false }).isVisible() && await ruleCard.getByRole('button', { name: "Yo'q" }).isVisible());
+  await ruleCard.scrollIntoViewIfNeeded();
+  await shot('05d-qoida-kartasi');
+  await ruleCard.getByRole('button', { name: 'Ha, yoqilsin' }).click();
+  ok("«Ha, yoqilsin» — karta yoqilganini aytadi, tugmalari yo'qoladi", await visible(ruleCard.getByText('Yoqildi', { exact: false })) && await ruleCard.getByRole('button').count() === 0);
+  await shot('05e-qoida-yoqildi');
+  ai.owner = null;
+  await go('yordamchi/topshiriqlar');
+  ok("yoqilgan qoida topshiriqlar ro'yxatida", await visible(page.getByText("Har kuni muddati o'tgan vazifalarni tekshiradi, bo'lsa — aytadi")) && await page.getByText(/Jadval · 23:50/).isVisible());
+  await shot('05f-qoida-royxatda', true);
+
   console.log('\n# Qabulxona');
   await go('requests');
   ok("eski manzil (#/requests) Qabulxona → So'rovlar: bo'sh holat va xodimlar", await tabOn("So'rovlar").getAttribute('aria-current') === 'page'

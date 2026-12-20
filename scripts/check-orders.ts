@@ -13,7 +13,7 @@ const dataDir = mkdtempSync(join(tmpdir(), 'palantir-orders-'));
 process.env.DATA_DIR = dataDir;
 process.env.DB_FILE = join(dataDir, 'palantir.db');
 const { parseOrder } = await import('../server/orders/parse');
-const { specDetails } = await import('../src/components/Orders');
+const { specDetails } = await import('../src/lib/orders');
 
 const biz = { id: 'check-orders', profile: { name: 'Tabassum stomatologiya' } } as Parameters<typeof parseOrder>[0];
 const cams = [

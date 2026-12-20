@@ -705,6 +705,8 @@ export const chatLog = {
   recent: (businessId: string, limit = 60) => many('SELECT * FROM (SELECT * FROM chat_log WHERE business_id = ? ORDER BY created_at DESC LIMIT ?) ORDER BY created_at',
     (r): ChatEntry => ({ id: String(r.id), role: String(r.role) as ChatEntry['role'], channel: String(r.channel) as ChatEntry['channel'], text: String(r.text), artifacts: r.artifacts ? JSON.parse(String(r.artifacts)) : [], createdAt: String(r.created_at) }),
     businessId, limit),
+  /** Yozuvni olib tashlaydi (jadvaldagi tekshiruv «aytadigan narsa yo'q» desa — suhbatda iz qolmasin) */
+  drop: (businessId: string, ids: string[]) => { for (const id of ids) run('DELETE FROM chat_log WHERE business_id = ? AND id = ?', businessId, id); },
 };
 
 // ─── Kameralar va qo'ng'iroqlar ──────────────────────────────────────────────

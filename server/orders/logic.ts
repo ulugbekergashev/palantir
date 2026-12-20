@@ -12,6 +12,8 @@ const MAX_MINUTES = 24 * 60;
 const CATCH_UP_MS = 30 * 60_000;
 /** Ish topshirig'i (schedule: post tayyorlash, hisobot, eslatma) — kompyuter kech yoqilsa ham o'sha kun ichida bajariladi (G10) */
 export const SAME_DAY = Number.POSITIVE_INFINITY;
+/** Oylik ish: o'sha kuni kompyuter yoqilmagan bo'lsa (dam olish kuni) — shu muddat ichida bajariladi, aks holda butun oy tushib qolardi */
+export const MONTHLY_CATCH_UP_MS = 3 * 86_400_000;
 /** Har N daqiqalik qarash jadval tekshiruvi oralig'iga to'g'ri kelmasa ham kechikmasin */
 const LOOK_SLACK_MS = 15_000;
 
@@ -75,6 +77,7 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const time = (v: unknown): string | null => { const s = String(v ?? '').trim().replace(/^(\d):/, '0$1:'); return HHMM.test(s) ? s : null; };
 const clamp = (v: unknown, lo: number, hi: number, dflt: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
 const dayList = (v: unknown): number[] => (Array.isArray(v) ? [...new Set(v.map(Number).filter(d => Number.isInteger(d) && d >= 1 && d <= 7))].sort() : []);
+const monthDayOf = (v: unknown): number | null => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null; };
 export const oneLine = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').replace(/[<>]/g, ' ').trim().slice(0, max);
 
 /** Model javobi → tekshirilgan topshiriq: vaqt «HH:MM», kamera va zona — shu biznesniki, sonlar — chegarada */
@@ -91,7 +94,9 @@ export function toSpec(member: OrderMember, j: Record<string, unknown>, cams: Ca
   if (kind === 'standing') return { ok: true, spec: { kind }, summary };
   if (kind === 'schedule') {
     const at = time(j.at);
-    return at ? { ok: true, spec: { kind, at, days: dayList(j.days) }, summary } : { ok: false, question: 'Soat nechada bajarsin?' };
+    if (!at) return { ok: false, question: 'Soat nechada bajarsin?' };
+    const monthDay = monthDayOf(j.month_day);
+    return { ok: true, spec: { kind, at, days: monthDay ? [] : dayList(j.days), ...(monthDay ? { monthDay } : {}), ...(j.quiet === true ? { quiet: true } : {}) }, summary };
   }
   if ((kind === 'watch' || kind === 'look') && !cams.length) return { ok: false, question: "Hali kamera ulanmagan — avval «Kameralar» varag'ida kamera qo'shing." };
   if (kind === 'watch') {
@@ -108,14 +113,28 @@ export function toSpec(member: OrderMember, j: Record<string, unknown>, cams: Ca
 
 const weekday = (d: Date) => ((d.getDay() + 6) % 7) + 1;
 
-/** Bugungi «HH:MM» vaqti keldimi va hali bajarilmadimi (sof funksiya). catchUpMs — vaqtidan keyin qancha kechikish mumkin */
-export function dueAt(at: string, days: number[], lastRunAt: string | null, now: Date, catchUpMs = CATCH_UP_MS): boolean {
-  if (days.length && !days.includes(weekday(now))) return false;
-  const [h, m] = at.split(':').map(Number);
-  const slot = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).getTime();
-  const t = now.getTime();
-  return t >= slot && t - slot < catchUpMs && (!lastRunAt || Date.parse(lastRunAt) < slot);
+/** Oyning shu kuni, soati bilan; kun oyda bo'lmasa (31-fevral) — oyning oxirgi kuni */
+function monthSlot(now: Date, back: number, monthDay: number, h: number, m: number): number {
+  const last = new Date(now.getFullYear(), now.getMonth() - back + 1, 0).getDate();
+  return new Date(now.getFullYear(), now.getMonth() - back, Math.min(monthDay, last), h, m).getTime();
 }
+
+/**
+ * «HH:MM» vaqti keldimi va hali bajarilmadimi (sof funksiya): bugun, monthDay berilsa — oyning shu kuni (o'tgan oyniki ham: oxirgi kun
+ * ishi keyingi oyning boshiga o'tib qolsa). catchUpMs — vaqtidan keyin qancha kechikish mumkin
+ */
+export function dueAt(at: string, days: number[], lastRunAt: string | null, now: Date, catchUpMs = CATCH_UP_MS, monthDay?: number): boolean {
+  if (!monthDay && days.length && !days.includes(weekday(now))) return false;
+  const [h, m] = at.split(':').map(Number);
+  const slots = monthDay ? [monthSlot(now, 0, monthDay, h, m), monthSlot(now, 1, monthDay, h, m)]
+    : [new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).getTime()];
+  const t = now.getTime();
+  return slots.some(slot => t >= slot && t - slot < catchUpMs && (!lastRunAt || Date.parse(lastRunAt) < slot));
+}
+
+/** «Faqat gap bo'lsa yoz» topshirig'ida model «aytadigan narsa yo'q» dedi (orders/run.ts QUIET_NOTE). Boshqa har qanday matn — hisobot */
+const QUIET = /^[\s*_`«»"'“”]*jim[\s*_`«»"'“”.!]*$/i;
+export const quietReply = (text: string): boolean => QUIET.test(text);
 
 /** Har N daqiqalik tekshiruv vaqti keldimi (oraliq ichida) */
 export function dueEvery(spec: Extract<OrderSpec, { kind: 'look' }>, lastRunAt: string | null, now: Date): boolean {

@@ -319,7 +319,8 @@ export type Artifact =
   | { type: 'outbound'; outbound: Outbound }
   | { type: 'money'; entry: MoneyEntry }
   | { type: 'task'; task: Task }
-  | { type: 'camera'; shot: CameraShot };
+  | { type: 'camera'; shot: CameraShot }
+  | { type: 'rule'; rule: RuleDraft };
 
 /** Suhbat jurnali (panelda ko'rinadi) */
 export interface ChatEntry {
@@ -464,7 +465,8 @@ export type WatchCondition = 'crowd' | 'linger' | 'empty' | 'presence';
  */
 export type OrderSpec =
   | { kind: 'standing' }
-  | { kind: 'schedule'; at: string; days: number[] }
+  /** monthDay — har oyning shu kuni (31 — oxirgi kuni), unda days bo'sh; quiet — aytadigan gap bo'lmasa xabar yubormaydi */
+  | { kind: 'schedule'; at: string; days: number[]; monthDay?: number; quiet?: boolean }
   | { kind: 'watch'; cameraId: string | null; zoneId: string | null; condition: WatchCondition; people: number; minutes: number; from: string | null; to: string | null }
   | { kind: 'look'; cameraId: string | null; at: string | null; days: number[]; everyMin: number; from: string | null; to: string | null; question: string };
 export interface AgentOrder {
@@ -474,6 +476,20 @@ export interface AgentOrder {
   /** AI qanday tushungani — bir gap («Har kuni 20:00 da …») */ summary: string;
   active: boolean; createdAt: string; lastRunAt: string | null; lastResult: string | null;
   /** Necha marta ishlagan (qoida bo'lsa — necha marta xabar bergan) */ hits: number;
+}
+/**
+ * Egasi suhbatda aytgan istakdan tuzilgan qoida qoralamasi: egasi «Ha» demaguncha (tugma yoki aniq og'zaki rozilik) ishlamaydi.
+ * superseded — egasi tuzatdi, o'rniga yangi karta chiqqan; expired — javobsiz qolib eskirgan
+ */
+export type RuleDraftStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'superseded';
+export interface RuleDraft {
+  id: string; member: OrderMember;
+  /** Xodimga aynan shu matn beriladi */ text: string;
+  summary: string;
+  /** Turi va vaqti, tayyor satr («Jadval · 18:00 · har kuni») */ when: string;
+  /** Maslahat, ogohlantirish va «shu raqamni tekshiring» */ note: string | null;
+  /** Shu qoida o'rnini bosadi (eskisining bir gapi) */ replaces: string | null;
+  status: RuleDraftStatus; createdAt: string;
 }
 /** Jurnalga yozadigan xodim — topshiriq oladiganlar bilan bir xil */
 export type EventMember = OrderMember;

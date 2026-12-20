@@ -19,6 +19,7 @@ import { businesses, inbox, leads, outbound, tasks, type BusinessRow } from './d
 import { approveReply, DEFAULT_REPLY, dismissReply, notifyOwner } from './inbox/core';
 import { OFFER_CODE } from './inbox/autonomy';
 import { APPROVE_CODE, REJECT_CODE, approvalKeyboard, decideApproval } from './permissions';
+import { RULE_NO, RULE_YES, decideRule, ruleHtml, ruleKeyboard } from './orders/drafts';
 import { cancelPost, posts, publishPost } from './marketing/posts';
 import { ContentError, cancelDraft, publishDraft } from './content/factory';
 import { TargetError, cancel as cancelCampaign, launch as launchCampaign, pause as pauseCampaign } from './ads/campaigns';
@@ -80,6 +81,14 @@ export function registerButtons(bot: Telegraf, d: ButtonDeps): void {
     if (code === CALL_CODE || code === CANCEL_CODE) {
       if (!ownerBiz) return toast(ctx, 'Bu tugma eskirgan');
       return toast(ctx, (await outcallButton(ownerBiz, code, id)) ?? 'Bu tugma eskirgan');
+    }
+    // Suhbatda tuzilgan qoida (orders/drafts.ts): faqat egasi yoqadi
+    if (code === RULE_YES || code === RULE_NO) {
+      if (!ownerBiz) return toast(ctx, 'Bu tugma eskirgan');
+      const d = decideRule(ownerBiz.id, id, code === RULE_YES);
+      await toast(ctx, cut(d.text, 190), d.ok ? undefined : { show_alert: true });
+      if (msg && d.rule) await tg.editMessageText(ownerBiz.ownerChatId!, msg.message_id, undefined, ruleHtml(d.rule), { parse_mode: 'HTML', reply_markup: ruleKeyboard(d.rule) }).catch(ignoreUnchanged).catch(() => {});
+      return;
     }
     // Kompyuterdagi ish: xavfli amalga ruxsat, to'xtatish, brauzer oynasini yopish
     if (code === 'ca' || code === 'cx') return toast(ctx, answerApproval(biz.id, id, code === 'ca') ?? 'Bu so\'rov eskirgan');

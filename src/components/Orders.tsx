@@ -10,9 +10,9 @@ import { api } from '../data/api';
 import type { Notify } from './Artifacts';
 import { HUE, Quiet, ago } from './agent';
 import { TEAM } from './team';
+import { KIND_LABEL, specDetails } from '../lib/orders';
 import { cameraPresets, type Preset } from '../lib/presets';
 
-const DAYS = ['Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'];
 /** Har xodimga tayyor misollar — bosilsa matn maydoniga tushadi */
 export const TEMPLATES: Record<OrderMember, string[]> = {
   kuzatuvchi: [
@@ -54,33 +54,12 @@ export const TEMPLATES: Record<OrderMember, string[]> = {
   ],
 };
 
-const KIND: Record<OrderSpec['kind'], { label: string; icon: typeof Clock }> = {
-  standing: { label: 'Doimiy qoida', icon: ScrollText },
-  schedule: { label: 'Jadval', icon: Clock },
-  watch: { label: 'Kamera qoidasi', icon: Eye },
-  look: { label: "AI ko'zi", icon: ScanEye },
-};
-
-const days = (d: number[]) => (d.length ? d.map(x => DAYS[x - 1]).join(', ') : 'har kuni');
-const hours = (from: string | null, to: string | null) => (from && to ? `${from}–${to}` : 'har doim');
-/** Tuzilmaning qisqa tafsiloti: qayerda, qachon, qancha */
-export function specDetails(spec: OrderSpec, cams: Camera[]): string {
-  const cam = 'cameraId' in spec ? cams.find(c => c.id === spec.cameraId) : null;
-  // Kamera o'chirilgan bo'lsa — «hamma kamera» deb adashtirmaslik uchun aniq aytiladi
-  const where = 'cameraId' in spec ? (cam ? cam.name : spec.cameraId ? "o'chirilgan kamera" : 'hamma kamera') : '';
-  if (spec.kind === 'schedule') return `${spec.at} · ${days(spec.days)}`;
-  if (spec.kind === 'watch') {
-    const zone = cam?.zones.find(z => z.id === spec.zoneId);
-    return [zone ? `${where} · ${zone.name}` : where, hours(spec.from, spec.to), spec.minutes ? `${spec.minutes} daqiqa davom etsa` : 'darhol'].join(' · ');
-  }
-  if (spec.kind === 'look') return [where, spec.at ? `${spec.at} · ${days(spec.days)}` : `har ${spec.everyMin} daqiqada · ${hours(spec.from, spec.to)}`, 'kadr AI\'ga yuboriladi'].join(' · ');
-  return 'har ishida amal qiladi';
-}
+const KIND_ICON: Record<OrderSpec['kind'], typeof Clock> = { standing: ScrollText, schedule: Clock, watch: Eye, look: ScanEye };
 
 function OrderCard({ o, cams, notify, onChange, accent }: { o: AgentOrder; cams: Camera[]; notify: Notify; onChange: (o: AgentOrder | null) => void; accent: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
-  const K = KIND[o.spec.kind];
+  const KindIcon = KIND_ICON[o.spec.kind];
   const act = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
     try { await fn(); } catch (e) { notify((e as Error).message, true); } finally { setBusy(null); }
@@ -88,9 +67,9 @@ function OrderCard({ o, cams, notify, onChange, accent }: { o: AgentOrder; cams:
   return (
     <li className={`flex flex-col gap-3 rounded-2xl border p-4 transition-opacity ${o.active ? 'border-glass/[0.08] bg-glass/[0.02]' : 'border-glass/[0.05] opacity-60'}`}>
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ background: `${accent}1f`, color: accent }}><K.icon className="h-[18px] w-[18px]" aria-hidden="true" /></span>
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ background: `${accent}1f`, color: accent }}><KindIcon className="h-[18px] w-[18px]" aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#8a909c]">{K.label} · {specDetails(o.spec, cams)}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#8a909c]">{KIND_LABEL[o.spec.kind]} · {specDetails(o.spec, cams)}</p>
           <p className="mt-1 text-[15px] font-medium leading-snug text-[#f2f0ea]">{o.summary}</p>
           <p className="mt-1 text-[13px] text-[#7d838f]">«{o.text}»</p>
         </div>
@@ -222,7 +201,7 @@ export function OrdersPanel({ member, notify, cameras = [], cameraId }: { member
         {question && <p role="alert" className="relative mt-4 rounded-xl bg-[#f5b454]/10 px-4 py-3 text-[14px] text-[#fde2b0]">{name}: {question}</p>}
         {draft && (
           <div className="relative mt-4 animate-rise rounded-2xl border p-4" style={{ borderColor: `${accent}55`, background: `${accent}0f` }}>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.1em]" style={{ color: accent }}>{name} shunday tushundi · {KIND[draft.spec.kind].label}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em]" style={{ color: accent }}>{name} shunday tushundi · {KIND_LABEL[draft.spec.kind]}</p>
             <p className="mt-1.5 text-[16px] font-medium leading-snug text-[#f2f0ea]">{draft.summary}</p>
             <p className="mt-1 text-[13px] text-[#a3a9b5]">{specDetails(draft.spec, cameras)}</p>
             <div className="mt-3 flex flex-wrap gap-2">

@@ -9,14 +9,14 @@ import type { AgentOrder } from '../../src/types';
 import { iso } from '../../src/lib/week';
 import { ask } from '../agent';
 import type { BotService } from '../bot';
-import { businesses, cameras, type BusinessRow } from '../db';
+import { businesses, cameras, chatLog, type BusinessRow } from '../db';
 import { notifyOwner, notifyOwnerPhoto } from '../inbox/core';
 import { cameraFrame, onCameraFrame, onCameraLook } from '../camera/routes';
 import { waitFrame } from '../camera/waiting';
 import { checkFrame } from './look';
 import { withLane } from '../subscription/pressure';
 import { events, orders } from './store';
-import { SAME_DAY, dueAt, dueEvery } from './logic';
+import { MONTHLY_CATCH_UP_MS, SAME_DAY, dueAt, dueEvery, quietReply } from './logic';
 import { watchFrame } from './watch';
 import { TEAM_NAME, crewWorks } from '../../src/lib/crew';
 
@@ -46,15 +46,26 @@ export async function alertOwner(biz: BusinessRow, html: string, image: Buffer |
   await notifyOwner(biz, html);
 }
 
+/** «Faqat gap bo'lsa yoz» (spec.quiet): javob «JIM» bo'lsa egasi bezovta qilinmaydi. Tekshirib bo'lmagan bo'lsa — jim qolish yolg'on bo'lardi */
+const QUIET_NOTE = `
+Egasi faqat aytadigan gap bo'lsa yozishni so'ragan. Tekshiring; shart bajarilmagan yoki aytishga arziydigan narsa topilmagan bo'lsa — faqat bitta so'z yozing: JIM. Ma'lumotni ololmagan bo'lsangiz (xato, ulanish yo'q) — JIM emas, sababini yozing.`;
+export const NOTHING_TO_SAY = "Tekshirildi — aytadigan narsa yo'q";
+
 /**
  * Jadvaldagi ish: topshiriq kimga berilgan bo'lsa — o'sha bajaradi, o'z asboblari bilan, alohida suhbatda (egasi bilan suhbatga
  * aralashmaydi; jurnalda ko'rinadi). Natija — Telegram'ga
  */
 export async function runScheduled(bot: BotService, biz: BusinessRow, o: AgentOrder): Promise<string> {
-  const prompt = `⏰ Jadvaldagi topshiriq (${NAMES[o.member]} uchun, egasi bergan): ${o.text}\nHozir bajaring va natijani qisqa yozing.`;
+  const prompt = `⏰ Jadvaldagi topshiriq (${NAMES[o.member]} uchun, egasi bergan): ${o.text}\nHozir bajaring va natijani qisqa yozing.${o.spec.kind === 'schedule' && o.spec.quiet ? QUIET_NOTE : ''}`;
   // Egasi kuzatmayapti: bilimga va CRM'ga yozadigan asboblar ishlamaydi (mijozlar matni o'qilsa ham, u buyruq bo'lib qolmasin)
   const reply = await ask(biz.id, 'web', prompt, { display: `⏰ ${NAMES[o.member]}: ${o.text}`, unattended: true, as: o.member });
   if (reply.failed) throw new Error(reply.text);
+  if (o.spec.kind === 'schedule' && o.spec.quiet && !reply.artifacts.length && quietReply(reply.text)) {
+    // Suhbatda ham «JIM» qatorlari yig'ilmasin: kartochkada oxirgi tekshiruv vaqti ko'rinadi
+    chatLog.drop(biz.id, reply.entries.map(e => e.id));
+    orders.ran(o.id, NOTHING_TO_SAY);
+    return NOTHING_TO_SAY;
+  }
   orders.ran(o.id, reply.text);
   // Marketolog hisobotini Meta AI javobi kelganda o'zi yozadi (marketing/tools.ts) — bu yerda «so'radim» ikkinchi yozuv bo'lib sanalmasin
   if (o.member !== 'marketolog') events.add(biz.id, { member: o.member, orderId: o.id, level: 'info', title: `Bajarildi: ${o.text.slice(0, 120)}`, body: reply.text, cameraId: null });
@@ -120,7 +131,7 @@ export function startOrders(bot: BotService): () => void {
       if (busy.has(o.id) || (retryAt.get(o.id) ?? 0) > now.getTime()) continue;
       // Soatli ish yaratilgan kuni o'tib ketgan vaqt uchun darhol bajarilmasin: hisob yaratilgan paytdan
       const since = o.lastRunAt ?? o.createdAt;
-      const due = o.spec.kind === 'schedule' ? dueAt(o.spec.at, o.spec.days, since, now, SAME_DAY) : o.spec.kind === 'look' ? dueEvery(o.spec, o.spec.at ? since : o.lastRunAt, now) : false;
+      const due = o.spec.kind === 'schedule' ? dueAt(o.spec.at, o.spec.days, since, now, o.spec.monthDay ? MONTHLY_CATCH_UP_MS : SAME_DAY, o.spec.monthDay) : o.spec.kind === 'look' ? dueEvery(o.spec, o.spec.at ? since : o.lastRunAt, now) : false;
       if (!due) continue;
       const biz = businesses.byId(o.businessId);
       // Xodim jamoadan olib tashlangan — uning topshiriqlari to'xtaydi (o'chirilmaydi: qaytib olinsa, davom etadi)
