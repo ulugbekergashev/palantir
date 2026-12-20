@@ -228,7 +228,9 @@ const button = (m: Json, code: string): string => m?.buttons.flat().find((b: Jso
 async function liveTests(): Promise<void> {
   const { spawn } = await import('node:child_process');
   let log = '';
-  const stend = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', '--import', 'tsx', 'scripts/stend.ts'], { env: { ...process.env, STEND_PORT: String(PORT), STEND_FAKE_AI: '1', EVENING_HOUR: '99' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  // Kechki xabar o'chiq: kamerali klinikada u CAMERA_REPORT_HOUR dan (standart 20) — klinika vaqti bilan 20:00 dan keyin sinov ishlasa,
+  // «kun qanday o'tdi» savoli chiqib, egasining keyingi gapi (eslatma) unga javob deb olinardi
+  const stend = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', '--import', 'tsx', 'scripts/stend.ts'], { env: { ...process.env, STEND_PORT: String(PORT), STEND_FAKE_AI: '1', EVENING_HOUR: '99', CAMERA_REPORT_HOUR: '99' }, stdio: ['ignore', 'pipe', 'pipe'] });
   stend.stdout.on('data', d => { log += d; });
   stend.stderr.on('data', d => { log += d; });
   try {
