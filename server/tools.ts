@@ -52,6 +52,7 @@ import { OWN_DEFS } from './outreach/tools';
 import { followKind } from './outreach/logic';
 import { industryOf } from '../src/data/industries';
 import { RULE_DEFS } from './orders/tools';
+import { NOTEBOOK_DEFS, NOTEBOOK_SETUP_DEFS } from './notebook/tools';
 import { ToolError, assertOwnNumbers, assertOwnWords, def, markStrangers, type ToolCtx, type ToolDef } from './toolkit';
 import { TEAM_NAME, crewHas, crewLicensed, type CrewMember } from '../src/lib/crew';
 import { events } from './orders/store';
@@ -445,7 +446,7 @@ const schemaOf = (s: z.ZodType) => {
 const isCrmTool = (name: string) => Object.hasOwn(CRM_DEFS, name);
 
 /**
- * Har xodimning asboblari. rules — gapdan qoida tuzish: faqat egasi bilan suhbatda (jadvaldagi xodim o'ziga qoida yozmaydi). base — Yordamchi (vazifa, mijoz, hujjat, xotira, raqamlar, so'rovlar, kompyuter, klinika) — Tahlilchi
+ * Har xodimning asboblari. rules — gapdan qoida tuzish va daftar ochish: faqat egasi bilan suhbatda (jadvaldagi xodim o'ziga qoida yozmaydi). base — Yordamchi (vazifa, mijoz, hujjat, xotira, raqamlar, daftar, so'rovlar, kompyuter, klinika) — Tahlilchi
  * topshiriqlari ham shu bilan bajariladi; qolganlari — o'z xodimiga tegishli: jamoada bo'lmasa, Yordamchida ham yo'q.
  * Qabulxona — mijozga yozish (draft_followup); uning topshiriqlari base bilan ham ishlaydi (mijozlar, yozishmalar, raqamlar)
  */
@@ -471,7 +472,7 @@ export const memberGroups = (m: CrewMember): ToolGroup[] =>
 export function ownerToolDefs(crm: boolean, groups: ToolGroup[] = ['base', 'rules', ...SPECIALISTS], computer = false): [string, ToolDef<z.ZodType>][] {
   const on = (g: ToolGroup) => groups.includes(g);
   return Object.entries({
-    ...(on('base') ? { ...BASE_DEFS, ...NUMBER_DEFS, ...REQUEST_DEFS, ...WORK_DEFS } : {}), ...(on('rules') ? RULE_DEFS : {}), ...(on('qabulxona') ? QABULXONA_DEFS : {}),
+    ...(on('base') ? { ...BASE_DEFS, ...NUMBER_DEFS, ...NOTEBOOK_DEFS, ...REQUEST_DEFS, ...WORK_DEFS } : {}), ...(on('rules') ? { ...RULE_DEFS, ...NOTEBOOK_SETUP_DEFS } : {}), ...(on('qabulxona') ? QABULXONA_DEFS : {}),
     ...(on('kuzatuvchi') ? CAMERA_DEFS : {}), ...(on('kontent') ? KONTENT_DEFS : {}), ...(on('base') || on('kontent') ? BRAND_DEFS : {}), ...(on('target') ? ADS_DEFS : {}), ...(on('rekruter') ? HR_DEFS : {}), ...(on('murabbiy') ? TRAIN_DEFS : {}),
     ...(on('base') && computer ? COMPUTER_DEFS : {}), ...(on('base') && devEnabled() ? DEV_DEFS : {}), ...(on('marketolog') && marketingEnabled() ? MARKETING_DEFS : {}), ...(on('base') && crm ? Object.fromEntries(Object.entries(CRM_DEFS).filter(([n]) => !OWNED_ELSEWHERE[n] || on(OWNED_ELSEWHERE[n]))) : {}),
   }) as [string, ToolDef<z.ZodType>][];
@@ -509,7 +510,7 @@ function journal(name: string, input: unknown, ctx: ToolCtx): void {
  * (bo'sh vaqtlar, raqamlar, egasining qoidalari). Qolgan hammasi — mijoz ismi, izohi, yozishmasi, CRM'dagi bemor, kamera, internet, kompyuterdagi sahifa —
  * begona matn: chaqirilgach shu javobda bilimga yozish yopiladi (toolkit.ts: assertOwnWords). Yangi asbob — standart bo'yicha begona
  */
-const OWN_DATA_TOOLS = new Set(['create_task', 'remember', 'forget', 'save_prices', 'read_page', 'write_page', 'create_document', 'draft_followup', 'own_messages', 'free_slots', 'business_numbers', 'rules_overview', 'propose_rule', 'confirm_rule', 'switch_rule', 'rule_history', 'computer_stop', 'code_task', 'code_stop', 'code_build']);
+const OWN_DATA_TOOLS = new Set(['create_task', 'remember', 'forget', 'save_prices', 'read_page', 'write_page', 'create_document', 'draft_followup', 'own_messages', 'free_slots', 'business_numbers', 'rules_overview', 'propose_rule', 'confirm_rule', 'switch_rule', 'rule_history', 'notebooks_overview', 'propose_notebook', 'confirm_notebook', 'switch_notebook', 'computer_stop', 'code_task', 'code_stop', 'code_build']);
 
 /**
  * Katta asbob (video, brend-buk, hujjat) limit tufayli bajarilmadi: faqat shu asbob o'sha kirish bilan navbatga qo'yiladi — limit
@@ -529,7 +530,7 @@ function deferTool(name: string, input: unknown, ctx: ToolCtx, e: PausedError): 
 export async function runTool(name: string, input: unknown, ctx: ToolCtx): Promise<ToolOutcome> {
   // Klinika asboblari faqat DentaCRM ulangan biznesda ishlaydi (ro'yxatda bo'lmasa ham chaqirilishi mumkin)
   if (isCrmTool(name) && !crmConnected(ctx.biz.id)) return { content: "DentaCRM ulanmagan — egasi panel → Ulanishlar'da ulashi kerak", isError: true };
-  const all: Record<string, ToolDef<z.ZodType>> = { ...DEFS, ...RULE_DEFS, ...OWN_DEFS, ...OUTCALL_DEFS, ...NUMBER_DEFS, ...REQUEST_DEFS, ...WORK_DEFS, ...HR_DEFS, ...TRAIN_DEFS, ...CAMERA_DEFS, ...KONTENT_DEFS, ...BRAND_DEFS, ...ADS_DEFS, ...COMPUTER_DEFS, ...(devEnabled() ? DEV_DEFS : {}), ...MARKETING_DEFS, ...CRM_DEFS };
+  const all: Record<string, ToolDef<z.ZodType>> = { ...DEFS, ...RULE_DEFS, ...NOTEBOOK_SETUP_DEFS, ...NOTEBOOK_DEFS, ...OWN_DEFS, ...OUTCALL_DEFS, ...NUMBER_DEFS, ...REQUEST_DEFS, ...WORK_DEFS, ...HR_DEFS, ...TRAIN_DEFS, ...CAMERA_DEFS, ...KONTENT_DEFS, ...BRAND_DEFS, ...ADS_DEFS, ...COMPUTER_DEFS, ...(devEnabled() ? DEV_DEFS : {}), ...MARKETING_DEFS, ...CRM_DEFS };
   const d = Object.hasOwn(all, name) ? all[name] : undefined;
   if (!d) return { content: `Noma'lum asbob: ${name}`, isError: true };
   // Mutaxassis jamoada emas — uning ishi qilinmaydi (ro'yxatda bo'lmasa ham chaqirilishi mumkin: eski suhbat, obuna)

@@ -68,6 +68,7 @@ import { phoneChanged } from './people';
 import { forgetLead } from './forget';
 import { telegramBusinessStatus } from './inbox/telegramBusiness';
 import { ruleDrafts } from './orders/drafts';
+import { notebookDrafts } from './notebook/drafts';
 import { mountOrders } from './orders/routes';
 import { mountDirector } from './director/routes';
 import { lockedCrew, mountCrew, syncCrew, tariffGuard } from './crew';
@@ -110,6 +111,7 @@ function current(bizId: string, a: Artifact): Artifact {
     case 'task': { const t = tasks.get(bizId, a.task.id); return t ? { type: 'task', task: t } : a; }
     case 'money': { const m = moneyEntries.get(bizId, a.entry.id); return m ? { type: 'money', entry: entryView(m) } : a; }
     case 'rule': { const r = ruleDrafts.get(bizId, a.rule.id); return r ? { type: 'rule', rule: r } : a; }
+    case 'notebook': { const c = notebookDrafts.get(bizId, a.card.id); return c ? { type: 'notebook', card: c } : a; }
     default: return a;
   }
 }

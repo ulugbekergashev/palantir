@@ -28,6 +28,7 @@ import { chatGroups, memberGroups, runTool, toolDefinitions, type ToolCtx, type 
 import { markStrangers } from './toolkit';
 import { TEAM_NAME, crewHas, crewLicensed, type CrewMember } from '../src/lib/crew';
 import { orders } from './orders/store';
+import { notebooksBlock } from './notebook/tools';
 import { PausedError, SubscriptionError, subscriptionOn, type SubscriptionReason } from './subscription/engine';
 import { deferred } from './subscription/deferred';
 import { currentLane, laneClosedUntil, pausedText, withLane } from './subscription/pressure';
@@ -90,6 +91,11 @@ Lasting wishes become rules
 - Be the owner's adviser: if the rule would annoy customers or staff, repeat what Palantir already sends, contradict another rule or has a better variant, say so in one sentence on the card.
 - Honesty first: if the data or the ability does not exist, say plainly what is missing and what would be needed, and offer the nearest thing that really works. Never build a rule on data you do not have, and never soften "not possible" into "I will watch it".
 - The rule starts only after the owner's «Ha». Until then say it is ready for their approval. When their next message simply agrees, call confirm_rule; when it changes something, call propose_rule again with replaces. To stop a rule — switch_rule. Who changed a rule and what it said before — rule_history.
+
+Things nobody records become a notebook
+- When the owner wants something written down, counted or checked regularly and no connected program has it (daily sales, expenses, cash, stock, attendance, debts, production, who did how much), Palantir keeps it itself: call notebooks_overview, then propose_notebook. People answer a few short questions in Telegram, the program counts. It is also the answer when a rule is impossible only because the data does not exist.
+- Design it well: as few questions as the goal needs, the right hour, the right people, one notebook for one purpose. Ask the owner who fills it if they did not say and you cannot tell; everything else choose yourself and name it on the card.
+- A number the owner tells you for an open notebook is recorded at once with notebook_write. Questions about it — notebook_read; if days are not filled, say so together with the total. A regular report from a notebook or an alert on it is a rule (needs: notebooks).
 
 Facts and honesty
 - Use only facts from the business profile, the saved notes, tool results and what the owner tells you. Never invent prices, discounts, sums, dates, names, phone numbers, reviews or statistics. If something is unknown, say so, or leave a visible blank in documents.
@@ -203,6 +209,7 @@ ${COMMON_RULES}
     as ? '' : botBlock(),
     as ? actingAs(as) : teamBlock(b),
     standingOrders(b, as),
+    notebooksBlock(b.id),
     (as ? as === 'qabulxona' : crewHas(b, 'qabulxona')) ? customerVoice(b, as) : '',
     `Session started: ${iso(now)}.`,
   ];

@@ -12,7 +12,7 @@
 import { basename } from 'node:path';
 import { Markup, Telegraf, type Context } from 'telegraf';
 import { message } from 'telegraf/filters';
-import type { Artifact, Task } from '../src/types';
+import type { Artifact, NotebookCard, Task } from '../src/types';
 import { dueLabel, iso, stamp } from '../src/lib/week';
 import { ask, resetConversation } from './agent';
 import { entryView } from './crm/actions';
@@ -42,6 +42,8 @@ import { NO_LINK_SOURCE, setBotIdentity } from './botIdentity';
 import { linkStaff, listOpen, requestReply, staffText, teamOutlet } from './requests/telegram';
 import { MAX_LOOK_CAMERAS, lookAt, lookRequest, shotCaption } from './camera/ask';
 import { ruleDrafts, ruleHtml, ruleKeyboard } from './orders/drafts';
+import { awaitsNote, noteAnswer, noteMenu } from './notebook/ask';
+import { inviteText, notebookDrafts, notebookHtml, notebookKeyboard } from './notebook/drafts';
 import { events } from './orders/store';
 import { cancelOutbound, sendOutbound } from './outreach/send';
 import { ownOffer } from './outreach/offer';
@@ -79,6 +81,8 @@ export interface BotService {
   refreshMoney(bizId: string, id: string): Promise<void>;
   /** Qoida kartasini hozirgi holatga keltiradi (panelda yoki og'zaki «ha» bilan hal bo'lsa ham tugmalari yo'qoladi) */
   refreshRule(bizId: string, id: string): Promise<void>;
+  /** Daftar kartasi ham xuddi shunday */
+  refreshNotebook(bizId: string, id: string): Promise<void>;
   /** Yordamchi javobi (matn va hujjat, rasm kabi narsalari) egasining Telegram'iga — telefon qo'ng'irog'ida so'ralgan ish natijasi */
   deliverReply(biz: BusinessRow, text: string, artifacts: Artifact[]): Promise<void>;
   /** Birinchi kun suhbatini egasining Telegram'ida boshlaydi (ulash ustasi «Egasidan so'rash»): bo'shliqlar, keyin tayyor savollar */
@@ -100,7 +104,7 @@ export function createBot(): BotService {
     const off = () => Promise.reject(new Error("Telegram bot ulanmagan (BOT_TOKEN yo'q)"));
     return {
       enabled: false, username: () => null, start: async () => {}, stop: () => {},
-      sendFollowup: off, cancelFollowup: off, remindTask: async () => {}, sendText: async () => {}, sendVoice: async () => {}, refreshMoney: async () => {}, refreshRule: async () => {},
+      sendFollowup: off, cancelFollowup: off, remindTask: async () => {}, sendText: async () => {}, sendVoice: async () => {}, refreshMoney: async () => {}, refreshRule: async () => {}, refreshNotebook: async () => {},
       deliverReply: off,
       startInterview: off, prepareDay: async () => {}, syncCommands: async () => {},
     };
@@ -134,12 +138,24 @@ export function createBot(): BotService {
       if (rule.status !== 'pending') return refreshRule(biz.id, rule.id);
       const msg = await tg.sendMessage(chat, ruleHtml(rule), { parse_mode: 'HTML', reply_markup: ruleKeyboard(rule) });
       ruleDrafts.setOwnerMessage(biz.id, rule.id, msg.message_id);
+    } else if (a.type === 'notebook') {
+      const card = notebookDrafts.get(biz.id, a.card.id) ?? a.card;
+      if (card.status !== 'pending') { await refreshNotebook(biz.id, card.id); return sendInvites(biz, chat, card); }
+      const msg = await tg.sendMessage(chat, notebookHtml(card), { parse_mode: 'HTML', reply_markup: notebookKeyboard(card) });
+      notebookDrafts.setOwnerMessage(biz.id, card.id, msg.message_id);
     } else if (a.type === 'camera') {
       const image = a.shot.eventId ? events.image(biz.id, a.shot.eventId) : null;
       if (image) await tg.sendPhoto(chat, { source: image, filename: 'kadr.jpg' }, { caption: shotCaption(a.shot) });
       else await tg.sendMessage(chat, shotCaption(a.shot));
     }
     // Vazifa — javob matnida aytiladi, alohida xabar kerak emas
+  }
+
+  /** Daftar ochildi, lekin to'ldiruvchi hali Telegram'ga ulanmagan: har biriga tayyor xabar — egasi shundayligicha uzatadi */
+  async function sendInvites(biz: BusinessRow, chat: string, card: NotebookCard): Promise<void> {
+    if (card.status !== 'approved' || !card.links?.length) return;
+    await tg.sendMessage(chat, card.links.length > 1 ? "👇 Har bir xabarni o'z odamiga uzating — havolani ochgach, savollar unga boradi." : `👇 Shu xabarni uzating: ${card.links[0].name}. Havolani ochgach, savollar unga boradi.`);
+    for (const l of card.links) await tg.sendMessage(chat, inviteText(biz.id, card.name, l), { link_preview_options: { is_disabled: true } });
   }
 
   async function sendHtml(chat: string, html: string, buttons?: { text: string; data: string }[][]) {
@@ -439,6 +455,11 @@ export function createBot(): BotService {
     if (ctx.chat.type === 'private') await listOpen(ctx);
   });
 
+  // Daftar: egasi ham, xodim ham o'zi to'ldiradigan daftarlarni ko'radi va yozadi (notebook/ask.ts)
+  bot.command(['daftar', 'daftarlar'], async ctx => {
+    if (ctx.chat.type === 'private') await noteMenu(String(ctx.chat.id));
+  });
+
   // Kameralardan hozirgi rasm: «/kamera Zal» — bitta kamera; «/kamera qabulxonada kim bor» — kadrga qarab javob (AI ko'zi)
   bot.command(['kamera', 'camera'], async ctx => {
     const biz = ownerOf(ctx);
@@ -509,7 +530,7 @@ export function createBot(): BotService {
   registerButtons(bot, {
     handleOwner, sendHtml, sendInterview, refreshMoney, sendFollowup, cancelFollowup,
     // Ruxsatlar jadvali: «Ha» bosilgach yaratilgan narsalar (hujjat, vazifa…) — tasdiq xabari ostiga
-    sendArtifacts: async (biz, chat, artifacts) => { for (const x of artifacts) await sendArtifact(biz, chat, x); },
+    sendArtifacts: async (biz, chat, artifacts) => { for (const x of artifacts) await sendArtifact(biz, chat, x); }, sendInvites,
   });
 
   // ─── Mijoz botni blokladi / blokdan chiqardi ───────────────────────────────
@@ -552,10 +573,13 @@ export function createBot(): BotService {
     ].filter(Boolean).join('\n')).catch(e => console.error('[bot] egasiga xabar:', (e as Error).message));
   });
 
+  /** Egasi bilan suhbatning oxirgi gapi: daftar savolidan keyin gaplashilgan bo'lsa, «12» — savolga javob emas */
+  const lastTalk = (bizId: string): string | null => chatLog.recent(bizId, 1).at(-1)?.createdAt ?? null;
+
   bot.on(message('voice'), async ctx => {
     if (ctx.chat.type !== 'private') return;
     const biz = ownerOf(ctx);
-    if (!biz) return customerVoice(ctx);
+    if (!biz) return staff.byChat(String(ctx.chat.id)) ? staffVoice(ctx) : customerVoice(ctx);
     if (!voiceEnabled()) return ctx.reply("Ovozli xabar hozircha o'chiq (serverda ovoz xizmati kaliti yo'q). Matn bilan yozing.");
     const voice = ctx.message.voice;
     if (voice.duration > 300) return ctx.reply('Ovozli xabar 5 daqiqadan oshmasin.');
@@ -576,6 +600,7 @@ export function createBot(): BotService {
         console.error('[ovoz]', (e as Error).message);
         return ctx.reply("🎙 Ovozni tanib bo'lmadi. Qayta yuboring yoki matn bilan yozing.");
       }
+      if (await noteAnswer(String(ctx.chat.id), text, { replyTo: ctx.message.reply_to_message?.message_id, lastTalkAt: lastTalk(biz.id) })) return;
       return handleOwner(ctx, biz, text, true);
     });
   });
@@ -608,9 +633,11 @@ export function createBot(): BotService {
           return ctx.reply(`⚠️ Yuborilmadi: ${(e as Error).message}`);
         }
       }
+      // Daftar savoliga javob («12», «450 ming» yoki savolga «Reply»); boshqa gaplar — yordamchiga
+      if (await noteAnswer(chatId, text, { replyTo, lastTalkAt: lastTalk(biz.id) })) return;
       return detach('javob', () => handleOwner(ctx, biz, text));
     }
-    // Qabulxona xodimi: yordamchi bilan gaplashmaydi, faqat so'rovlar
+    // Xodim (qabulxona yoki daftar to'ldiruvchi): yordamchi bilan gaplashmaydi, faqat so'rovlar
     if (await staffText(ctx, text)) return;
     // Vakansiya savollariga javob berayotgan nomzod (Rekruter): javobi bemor xabari emas
     if (await candidateText(chatId, text)) return;
@@ -640,8 +667,30 @@ export function createBot(): BotService {
   const forwardMedia = async (ctx: Context) => {
     if (ctx.chat?.type !== 'private' || !ctx.from) return;
     const lead = customerLead(ctx);
-    if (lead) await customerMessage(ctx, lead, null);
+    if (lead) return customerMessage(ctx, lead, null);
+    // Xodim daftar savoliga rasm yoki fayl yubordi: o'qilmaydi — javob kelgandek tuyulmasin
+    if (staff.byChat(String(ctx.chat.id)) && awaitsNote(String(ctx.chat.id))) await ctx.reply('Rasm va fayl o\'qilmaydi — javobni yozing yoki ovoz bilan ayting.');
   };
+  /** Xodim daftar savoliga ovoz bilan javob berdi. Boshqa ovozli xabari o'qilmaydi — unga shuni aytamiz (jim yo'qolmasin) */
+  const STAFF_VOICE_MAX_SEC = 60;
+  async function staffVoice(ctx: Context) {
+    const chatId = String(ctx.chat!.id), voice = ctx.message && 'voice' in ctx.message ? ctx.message.voice : undefined, biz = businesses.byId(staff.byChat(chatId)?.businessId ?? '');
+    if (!voice || !biz?.active) return;
+    if (!awaitsNote(chatId)) return ctx.reply("Ovozli xabar faqat daftar savoliga javob bo'lsa o'qiladi. Hozir kutilayotgan savol yo'q. Daftar: /daftar");
+    if (!voiceEnabled() || voice.duration > STAFF_VOICE_MAX_SEC) return ctx.reply(voiceEnabled() ? 'Javob bir daqiqadan oshmasin.' : 'Ovozli xabar hozircha o\'chiq — javobni matn bilan yozing.');
+    detach('xodim ovozi', async () => {
+      try {
+        const res = await fetch(await tg.getFileLink(voice.file_id), { signal: AbortSignal.timeout(20_000) });
+        if (!res.ok) throw new Error(`fayl yuklanmadi (${res.status})`);
+        const text = await transcribe(Buffer.from(await res.arrayBuffer()), voice.mime_type || 'audio/ogg', langOf(biz), [biz.profile.name]);
+        if (!(await noteAnswer(chatId, text))) await ctx.reply(`🎙 «${cut(text, 200)}» — javobni tushunmadim, sonini yozib yuboring.`);
+      } catch (e) {
+        if (!(e instanceof SilenceError)) console.error('[xodim ovozi]', (e as Error).message);
+        await ctx.reply("🎙 Ovozni tanib bo'lmadi — javobni yozib yuboring.");
+      }
+    });
+  }
+
   /** Bemorning ovozli xabari matnga aylanadi — AI unga ham javob beradi. Ovoz xizmati yo'q yoki tanilmasa — asl nusxasi egasiga */
   const CUSTOMER_VOICE_MAX_SEC = 120;
   async function customerVoice(ctx: Context) {
@@ -793,6 +842,13 @@ export function createBot(): BotService {
       .catch(ignoreUnchanged).catch(err => console.error('[bot] qoida kartasi:', (err as Error).message));
   }
 
+  async function refreshNotebook(bizId: string, id: string) {
+    const biz = businesses.byId(bizId), card = notebookDrafts.get(bizId, id), messageId = notebookDrafts.row(bizId, id)?.ownerMessageId;
+    if (!biz?.ownerChatId || !card || !messageId) return;
+    await tg.editMessageText(biz.ownerChatId, messageId, undefined, notebookHtml(card), { parse_mode: 'HTML', reply_markup: notebookKeyboard(card) })
+      .catch(ignoreUnchanged).catch(err => console.error('[bot] daftar kartasi:', (err as Error).message));
+  }
+
   async function refreshFollowup(bizId: string, id: string) {
     const biz = businesses.byId(bizId);
     const o = outbound.get(bizId, id);
@@ -894,6 +950,7 @@ export function createBot(): BotService {
     const on = businesses.all().filter(b => b.active);
     return [
       { command: 'vazifalar', description: 'Ochiq vazifalar' },
+      { command: 'daftar', description: 'Daftarga yozish' },
       { command: 'kamera', description: 'Kameralardan hozirgi rasm' },
       { command: 'panel', description: 'Panelni ochish' },
       { command: 'yangi', description: 'Yangi suhbat' },
@@ -909,6 +966,7 @@ export function createBot(): BotService {
     syncCommands: () => tg.setMyCommands(commandList()).then(() => {}, () => {}),
     refreshMoney,
     refreshRule,
+    refreshNotebook,
     username: () => username,
     /**
      * Botni ishga tushiradi va ishlab turishini ta'minlaydi. Qaytadi: bot tanilganda (Telegram birinchi marta javob berganda).

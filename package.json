@@ -49,6 +49,7 @@
     "test:own-sending": "tsx scripts/check-own-sending.ts",
     "test:rules": "tsx scripts/check-rules.ts",
     "test:signals": "tsx scripts/check-signals.ts",
+    "test:notebooks": "tsx scripts/check-notebooks.ts && tsx scripts/check-notebook-flow.ts",
     "test:outcalls": "tsx scripts/check-outcalls.ts",
     "test:analyst": "tsx scripts/check-analyst.ts",
     "test:people": "tsx scripts/check-people.ts",

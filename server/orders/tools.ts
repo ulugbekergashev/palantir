@@ -15,7 +15,7 @@ import { ALERT_HAS, KIND_LABEL, RULE_ACTION, RULE_VIA, metricValue, specDetails 
 import { knownText, toldText } from '../brain/known';
 import { businesses, cameras, type BusinessRow } from '../db';
 import { PHOTO_REFUSAL, ToolError, UNATTENDED_REFUSAL, assertOwnNumbers, assertOwnWords, def, type ToolCtx } from '../toolkit';
-import { saidYes } from './consent';
+import { assertSpokenYes } from './confirm';
 import { orderProblem, ordersChanged } from './create';
 import { MAX_DRAFTS, decideRule, ruleDrafts } from './drafts';
 import { ownerBy, ruleHistory } from './history';
@@ -30,8 +30,6 @@ import { forgetWatchCache } from './watch';
 const MEMBERS = ['yordamchi', 'qabulxona', 'tahlilchi', 'kuzatuvchi', 'marketolog', 'kontent', 'target'] as const satisfies readonly OrderMember[];
 /** Dastur yozadigan xabarda bor narsalar: qoida matni va xulosa shundan ortig'ini va'da qilmasin */
 const ALERT_CONTENT = [...Object.entries(ALERT_HAS.event), ...Object.entries(ALERT_HAS.silence).map(([k, v]) => [`silent ${k}`, v] as const)].map(([k, v]) => `${k} — ${v}`).join('; ');
-/** Og'zaki «ha» shuncha vaqtgacha kartaga tegishli deb olinadi; keyin — faqat tugma (gap boshqa narsaga tegishli bo'lishi mumkin) */
-const CONFIRM_MS = 60 * 60_000;
 const RULE_TEXT_SHOWN = 200;
 const ZONES = (c: Camera) => c.zones.map(z => `${z.name} (zone_id ${z.id})`).join(', ');
 const camList = (cams: Camera[]) => cams.map(c => `${c.name} (camera_id ${c.id})${c.zones.length ? `: ${ZONES(c)}` : ''}`).join('; ');
@@ -189,12 +187,7 @@ export const RULE_DEFS = {
       assertOwnWords(ctx);
       const row = ruleDrafts.row(ctx.biz.id, i.draft_id);
       if (!row) throw new ToolError("Bunday karta yo'q — rules_overview'dagi waiting_cards'dan oling");
-      const button = "egasi kartadagi «✅ Ha, yoqilsin» tugmasini bossin";
-      if (ctx.ruleDrafts?.includes(row.id)) throw new ToolError(`Karta hozirgina tuzildi, egasi uni hali ko'rmagan — ${button} yoki keyingi gapida «ha» desin`);
-      if (row.guarded) throw new ToolError(`Bu qoida boshqa odamlar yozgan matn o'qilgan javobda tuzilgan — faqat tugma bilan yoqiladi: ${button}`);
-      if (Date.now() - Date.parse(row.createdAt) > CONFIRM_MS) throw new ToolError(`Karta ancha oldin tuzilgan — ${button}`);
-      const said = saidYes(ctx.ownerNow);
-      if (said !== 'yes') throw new ToolError(said === 'no' ? 'Egasi rozi bo\'lmadi — qoida yoqilmaydi. Nimani o\'zgartirish kerakligini bilib, yangi karta taklif qiling yoki qoldiring.' : `Gapda aniq rozilik yo'q (o'zgartirish, savol yoki boshqa gap bo'lishi mumkin). O'zgartirish bo'lsa — propose_rule replaces bilan; rozi bo'lsa — ${button}`);
+      assertSpokenYes(ctx, row, 'qoida', 'propose_rule');
       const d = decideRule(ctx.biz.id, row.id, true, ownerBy(ctx.biz, 'chat'));
       if (!d.ok || !d.rule) throw new ToolError(d.text);
       if (d.order?.spec.kind === 'standing' || row.replacesId) ctx.newSession = true;

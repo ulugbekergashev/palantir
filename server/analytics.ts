@@ -173,7 +173,7 @@ function team(biz: BusinessRow, r: Range): TeamRow[] {
     };
   };
   const ownerName = biz.profile.ownerName || 'Egasi';
-  const members: TeamRow[] = staff.list(biz.id).map(s => ({ id: s.id, name: s.name, role: 'reception', linked: s.linked, ...of(by => by === s.name) }));
+  const members: TeamRow[] = staff.list(biz.id).filter(s => s.role !== 'worker').map(s => ({ id: s.id, name: s.name, role: 'reception', linked: s.linked, ...of(by => by === s.name) }));
   return [...members, { id: null, name: ownerName, role: 'owner', linked: !!biz.ownerChatId, ...of(by => by === ownerName || by.startsWith(`${ownerName} (`) || by === 'Panel') }];
 }
 

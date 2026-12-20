@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { BotService } from '../bot';
 import { businesses, leads, publicLead, type BusinessRow } from '../db';
 import { RequestError, addResult, closeRequest, noAnswer, openRequest } from './index';
-import { requests, staff, type StaffRow } from './store';
+import { MAX_STAFF, requests, staff, type StaffRow } from './store';
 
 type Handler = (req: Request, res: Response) => unknown;
 interface Deps {
@@ -27,7 +27,7 @@ const NewRequest = z.object({
   dueAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional(),
 }).refine(v => v.leadId || v.phone, { message: 'Mijoz yoki telefon kerak' });
 const Verb = z.enum(['done', 'cancel', 'no-answer', 'note']);
-const MAX_STAFF = 20;
+const ROLE = z.enum(['reception', 'worker']);
 
 export function mountRequests(app: Express, { asBiz, bad, bot }: Deps): void {
   // Kim bajardi: panelga xodim o'z kirishi bilan kirgan bo'lsa — o'sha xodim (Tahlilchi jamoa jadvali shu ism bo'yicha sanaydi, G6), aks holda egasi
@@ -83,10 +83,19 @@ export function mountRequests(app: Express, { asBiz, bad, bot }: Deps): void {
   app.get('/api/staff', asBiz((_req, res, biz) => res.json(team(biz, !res.locals.staff))));
 
   app.post('/api/staff', asBiz((req, res, biz) => {
-    const p = z.object({ name: z.string().trim().min(1).max(60) }).safeParse(req.body);
+    const p = z.object({ name: z.string().trim().min(1).max(60), role: ROLE.default('reception') }).safeParse(req.body);
     if (!p.success) return bad(res, p.error);
     if (staff.list(biz.id).length >= MAX_STAFF) return res.status(409).json({ error: `Ko'pi bilan ${MAX_STAFF} ta xodim` });
-    staff.create(biz.id, p.data.name);
+    staff.create(biz.id, p.data.name, p.data.role);
+    res.json(team(biz));
+  }));
+
+  /** Vazifasi almashdi: qabulxona — so'rov kartalari keladi; daftar — faqat savollar, mijozlar ko'rinmaydi */
+  app.put('/api/staff/:id/role', asBiz((req, res, biz) => {
+    const p = z.object({ role: ROLE }).safeParse(req.body);
+    if (!p.success) return bad(res, p.error);
+    if (!staff.byId(biz.id, String(req.params.id))) return res.status(404).json({ error: 'Xodim topilmadi' });
+    staff.setRole(biz.id, String(req.params.id), p.data.role);
     res.json(team(biz));
   }));
 

@@ -129,6 +129,7 @@ export function helpFor(biz: BusinessRow): string {
     '',
     ...(cameras.list(biz.id).length ? ["/kamera — kameralardan hozirgi rasm (savol bilan: «/kamera qabulxonada kim bor»)"] : []),
     '/vazifalar — ochiq vazifalar',
+    "/daftar — o'z daftaringizga yozish (savdo, xarajat, qoldiq — nimani yozib borish kerakligini menga ayting, ochib beraman)",
     "/savollar — mijozlar ko'p so'raydigan savollarni birma-bir so'rayman, javobingizni eslab qolaman",
     '/yangi — yangi suhbat (oldingisini unutadi, vazifa va mijozlar qoladi)',
     ...(env.hub ? ["/yordam — muammo bo'lsa Palantir jamoasiga yozing (masalan: «/yordam Instagram'ga javob ketmayapti»), javob shu yerga keladi"] : []),

@@ -5,19 +5,19 @@
  *   - yolg'iz «yoq» — noaniq: ovozdan o'girilgan «yo'q» ham, «(chiroqni) yoq» ham shunday yoziladi. Tugma so'raladi.
  */
 const AGREE = new Set([
-  'ha', 'haa', 'xa', 'hop', 'xop', "xo'p", "ho'p", 'mayli', 'maylida', 'roziman', 'rozi', 'albatta', "bo'ladi", 'boladi', "bo'pti", 'bopti', 'ok', 'okey', 'okay', "to'g'ri", "tog'ri", 'yoqilsin', 'tasdiqlayman',
-  'да', 'ага', 'давай', 'давайте', 'хорошо', 'ладно', 'согласен', 'согласна', 'подтверждаю', 'включай', 'включи', 'включайте', 'ок', 'окей', 'конечно', 'верно', 'правильно',
-  'ха', 'ҳа', 'хоп', 'хўп', 'майли', 'розиман', 'бўлади', 'албатта', 'ёқилсин', 'тўғри',
+  'ha', 'haa', 'xa', 'hop', 'xop', "xo'p", "ho'p", 'mayli', 'maylida', 'roziman', 'rozi', 'albatta', "bo'ladi", 'boladi', "bo'pti", 'bopti', 'ok', 'okey', 'okay', "to'g'ri", "tog'ri", 'yoqilsin', 'ochilsin', 'tasdiqlayman',
+  'да', 'ага', 'давай', 'давайте', 'хорошо', 'ладно', 'согласен', 'согласна', 'подтверждаю', 'включай', 'включи', 'включайте', 'открывай', 'открой', 'открывайте', 'ок', 'окей', 'конечно', 'верно', 'правильно',
+  'ха', 'ҳа', 'хоп', 'хўп', 'майли', 'розиман', 'бўлади', 'албатта', 'ёқилсин', 'очилсин', 'тўғри',
 ]);
 /** Rozilik yonida keladigan, ma'noni o'zgartirmaydigan so'zlar */
 const FILLER = new Set([
-  'yoq', 'yoqing', 'yoqaver', 'yoqavering', 'yoqib', "qo'y", "qo'ying", "qo'yaver", "qo'yavering", 'yoqsin', 'qoida', 'qoidani', 'qoidalarni', 'shu', 'shuni', 'shunday', 'shundayligicha', 'uni', 'buni', 'ham', 'ikkalasini', 'ikkisini', 'uchalasini',
+  'yoq', 'yoqing', 'yoqaver', 'yoqavering', 'yoqib', "qo'y", "qo'ying", "qo'yaver", "qo'yavering", 'yoqsin', 'qoida', 'qoidani', 'qoidalarni', 'och', 'oching', 'ochaver', 'ochavering', 'ochib', 'daftar', 'daftarni', 'daftarlarni', 'shu', 'shuni', 'shunday', 'shundayligicha', 'uni', 'buni', 'ham', 'ikkalasini', 'ikkisini', 'uchalasini',
   'hammasini', 'barchasini', 'qil', 'qiling', 'qilaver', 'qilavering', 'iltimos', 'rahmat', 'endi', 'hozir', 'juda', 'yaxshi', 'zo\'r', 'boshla', 'boshlang', 'boshlayver', 'ishlasin', 'ishlayversin', 'saqla', 'saqlang', 'kerak',
-  'это', 'его', 'их', 'оба', 'обе', 'все', 'всё', 'правило', 'правила', 'пожалуйста', 'спасибо', 'так', 'пусть', 'работает', 'будет', 'сохрани', 'сделай', 'запускай', 'отлично', 'супер',
-  'ёқ', 'ёқинг', 'ёқавер', 'қоидани', 'шуни', 'ҳам', 'раҳмат', 'илтимос', 'яхши', 'қилинг', 'қил',
+  'это', 'его', 'их', 'оба', 'обе', 'все', 'всё', 'правило', 'правила', 'тетрадь', 'журнал', 'таблицу', 'пожалуйста', 'спасибо', 'так', 'пусть', 'работает', 'будет', 'сохрани', 'сделай', 'запускай', 'отлично', 'супер',
+  'ёқ', 'ёқинг', 'ёқавер', 'оч', 'очинг', 'очавер', 'дафтарни', 'қоидани', 'шуни', 'ҳам', 'раҳмат', 'илтимос', 'яхши', 'қилинг', 'қил',
 ]);
 const REFUSE = new Set([
-  "yo'q", "yo'qe", 'emas', 'kerakmas', 'bekor', 'keyin', 'keyinroq', 'kerakemas', "to'xtat", "to'xta", 'yoqma', 'yoqmang',
+  "yo'q", "yo'qe", 'emas', 'kerakmas', 'bekor', 'keyin', 'keyinroq', 'kerakemas', "to'xtat", "to'xta", 'yoqma', 'yoqmang', 'ochma', 'ochmang',
   'нет', 'не', 'неа', 'потом', 'позже', 'отмена', 'отмени', 'стоп', 'йўқ', 'эмас', 'кейин', 'бекор',
 ]);
 /** Uzun gap — rozilikdan ko'ra ko'proq narsa: shart, savol, yangi istak */

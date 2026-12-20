@@ -190,8 +190,10 @@ export interface ClientCardView {
 /** Klinika xodimi (qabulxona): so'rovlarni Telegram'da oladi va yopadi */
 /** Xodimning panelga kirish huquqi: reception — faqat Qabulxona; manager — hammasi, Sozlamalar va egasining kirish/kalitlaridan tashqari */
 export type StaffAccess = 'reception' | 'manager';
+/** reception — so'rov kartalarini oladi; worker — faqat daftar to'ldiradi: mijozlarning ismi va telefoni unga bormaydi */
+export type StaffRole = 'reception' | 'worker';
 export interface StaffMember {
-  id: string; name: string; role: 'reception'; linked: boolean; createdAt: string;
+  id: string; name: string; role: StaffRole; linked: boolean; createdAt: string;
   /** Panelga kirish (bo'lmasa — null): login, huquq va oxirgi kirgan payti */
   login?: string | null; access?: StaffAccess | null; seenAt?: string | null;
 }
@@ -328,7 +330,8 @@ export type Artifact =
   | { type: 'money'; entry: MoneyEntry }
   | { type: 'task'; task: Task }
   | { type: 'camera'; shot: CameraShot }
-  | { type: 'rule'; rule: RuleDraft };
+  | { type: 'rule'; rule: RuleDraft }
+  | { type: 'notebook'; card: NotebookCard };
 
 /** Suhbat jurnali (panelda ko'rinadi) */
 export interface ChatEntry {
@@ -534,6 +537,61 @@ export interface RuleDraft {
   /** Maslahat, ogohlantirish va «shu raqamni tekshiring» */ note: string | null;
   /** Shu qoida o'rnini bosadi (eskisining bir gapi) */ replaces: string | null;
   status: RuleDraftStatus; createdAt: string;
+}
+/**
+ * Palantir daftari: egasi gap bilan ochgan o'z jadvali (savdo, qoldiq, davomat, kassa…). Kun va kim yozgani — har yozuvda o'zi bor.
+ * daily — bir odam bir kunda bitta yozuv (kechki hisob); log — har voqea alohida yozuv (har bir sotuv)
+ */
+export type NoteType = 'number' | 'money' | 'text' | 'choice' | 'yesno';
+/** Davr uchun nima hisoblanadi: yig'indi, oxirgi holat (qoldiq), o'rtacha; none — hisoblanmaydi (matn, tanlov) */
+export type NoteTotal = 'sum' | 'last' | 'avg' | 'none';
+export interface NoteColumn { id: string; name: string; type: NoteType; unit: string | null; total: NoteTotal; /** choice: variantlar */ options: string[] }
+/** Qachon so'raladi; yesterday — ertalab kechagi kun so'raladi. monthDay bo'lsa — oyda bir marta */
+export interface NoteAsk { at: string; days: number[]; monthDay?: number; yesterday: boolean }
+export type NoteMode = 'daily' | 'log';
+export interface NotebookSpec {
+  name: string; purpose: string | null; mode: NoteMode; columns: NoteColumn[];
+  /** Kim to'ldiradi: xodim id'si yoki «owner» */ people: string[];
+  ask: NoteAsk | null;
+}
+export interface Notebook extends NotebookSpec { id: string; active: boolean; createdAt: string; updatedAt: string }
+export type NoteValue = number | string | null;
+export type NoteVia = 'telegram' | 'chat' | 'panel' | 'import';
+export interface NoteRow {
+  id: string; notebookId: string; /** Qaysi kun haqida: YYYY-MM-DD */ day: string; values: Record<string, NoteValue>;
+  personId: string; by: string; via: NoteVia; createdAt: string; updatedAt: string; /** Keyin o'zgartirilgan */ edited: boolean;
+}
+/** Yozuv tuzatildi yoki o'chirildi: kim, qachon, oldin nima edi */
+export interface NoteChange { rowId: string; day: string; action: 'edit' | 'delete'; by: string; via: NoteVia; at: string; before: NoteRow['values'] | null; after: NoteRow['values'] | null }
+/** Shu kuni shu odam yozishi kerak edi */
+export interface NoteGap { day: string; personId: string; name: string }
+/** Bitta ustunning davr ko'rsatkichi. prev — oldingi xuddi shunday davr (solishtirib bo'lmasa — null); series — nuqtalar bo'yicha, bo'sh — yozuv yo'q */
+export interface NoteKpi {
+  column: NoteColumn; value: number | null; prev: number | null; /** total: last — qaysi kunning holati */ day: string | null; filled: number; series: (number | null)[];
+  /** Qoldiqni bir nechta odam yozsa — har birining oxirgisi */ by: { name: string; value: number | null; day: string | null }[];
+}
+/** Panel: daftarlar ro'yxatidagi karta (ko'rsatkich — oxirgi 30 kun) */
+export interface NotebookSummary extends Pick<Notebook, 'id' | 'name' | 'purpose' | 'mode' | 'active' | 'columns'> {
+  people: { id: string; name: string; linked: boolean }[]; /** Tayyor matn: qachon so'raladi */ when: string; entries: number; lastDay: string | null;
+  /** Bugun so'raladigan bo'lsa: nechta odamdan nechtasi yozdi */ today: { done: number; expected: number } | null;
+  kpis: NoteKpi[]; missing: number; links: { name: string; url: string }[];
+}
+export interface NoteGroupView { key: string; entries: number; values: Record<string, number | null> }
+/** Panel: bitta daftar, tanlangan davr */
+export interface NotebookDetail {
+  notebook: NotebookSummary; from: string; to: string; today: string;
+  previous: { from: string; to: string; /** Daftar shu kundan boshlangan — oldingi davr to'liq emas, solishtirilmaydi */ since: string | null } | null;
+  bucket: 'day' | 'week' | 'month'; points: { key: string; /** Shu kuni kimdir yozmagan */ gap: boolean }[]; kpis: NoteKpi[];
+  /** Kesimlar: odam, tanlov va takrorlanadigan matn ustunlari bo'yicha */ groups: { by: string; name: string; rows: NoteGroupView[] }[];
+  rows: NoteRow[]; total: number; missing: NoteGap[]; skipped: NoteGap[]; changes: NoteChange[];
+}
+/** Ochilmagan daftar kartasi: egasi «Ha» demaguncha hech kimdan hech narsa so'ralmaydi */
+export interface NotebookCard {
+  id: string; name: string; purpose: string | null;
+  /** Tayyor satrlar: ustunlar, kim va qachon to'ldiradi */ columns: string[]; who: string[]; when: string;
+  note: string | null; /** Shu daftar o'zgaradi (hozirgi nomi) */ replaces: string | null;
+  status: RuleDraftStatus; createdAt: string;
+  /** Yoqilgach: Telegram'ga ulanmagan xodimlarning havolasi — egasi o'zi yuboradi */ links?: { name: string; url: string }[];
 }
 /** Jurnalga yozadigan xodim — topshiriq oladiganlar bilan bir xil */
 export type EventMember = OrderMember;

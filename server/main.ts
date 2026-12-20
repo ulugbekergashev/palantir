@@ -28,6 +28,7 @@ import { startHeartbeat } from './heartbeat';
 import { startHubJoin } from './hubJoin';
 import { resumePhoneInstall } from './hubCommands';
 import { startOrders } from './orders/run';
+import { startNotebooks } from './notebook/run';
 import { startVoiceEnv } from './voice/serviceEnv';
 import { ensureProfile } from './profile';
 import { licenseStatus } from './license';
@@ -86,6 +87,8 @@ startTelegramUser();
 const stopScheduler = startScheduler(bot);
 // Xodimlarga berilgan topshiriqlar: jadvaldagi ish, AI ko'zi, kamera qoidalari
 const stopOrders = startOrders(bot);
+// Daftarlar: vaqti kelganda xodimdan so'raydi, eslatadi, yozilmaganini egasiga aytadi
+const stopNotebooks = startNotebooks();
 // Ovoz xizmati (Python) panelda kiritilgan kalitlarni va ovozli agent kalitini shu fayldan oladi
 const stopVoiceEnv = startVoiceEnv();
 // MicroSIP shu kompyuterda ulangan bo'lsa — qo'ng'iroq hodisalari va yozuvlar o'qiladi
@@ -122,6 +125,7 @@ const shutdown = () => {
   stopping = true;
   stopScheduler();
   stopOrders();
+  stopNotebooks();
   stopVoiceEnv();
   stopBackups();
   stopPhone();

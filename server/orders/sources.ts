@@ -12,6 +12,8 @@ import { calls, cameras, connections, type BusinessRow } from '../db';
 import { env } from '../env';
 import { replySettings } from '../inbox/core';
 import { metaAiStatus } from '../marketing/metaAi';
+import { notebookDrafts } from '../notebook/drafts';
+import { notebooks } from '../notebook/store';
 import { reachesOwner } from '../requests/index';
 
 /** why — egasiga: nega yo'q, nima ulash kerak yoki yaqin yo'li qaysi. hint — bor, lekin hozircha bo'sh kelishi mumkin */
@@ -46,7 +48,13 @@ const SOURCES = {
   requests: { what: 'request cards for the staff (call back, booking, complaint): open and closed', employees: OFFICE, state: here },
   crm: {
     what: "DentaCRM of a clinic: appointments, free slots, patients, payments, debts shown there, revenue and each doctor's results", employees: OFFICE,
-    state: (biz: BusinessRow) => (crmConnected(biz.id) ? {} : { why: "Tushum, to'lov, qabul va sotuv ma'lumoti yo'q: CRM ulanmagan. Hozir faqat DentaCRM (klinikalar) ulanadi — panel → Ulanishlar." }),
+    state: (biz: BusinessRow) => (crmConnected(biz.id) ? {} : { why: "Tushum, to'lov, qabul va sotuv ma'lumoti yo'q: CRM ulanmagan. Hozir faqat DentaCRM (klinikalar) ulanadi — panel → Ulanishlar. CRM'siz yaqin yo'li: daftar — kunlik savdo va xarajatni mas'ul odamdan Telegram'da so'rab yozib boraman." }),
+  },
+  notebooks: {
+    what: "the owner's notebooks (notebooks_overview): tables the staff fill through Telegram — totals by day, person, product, and who did not fill them", employees: OFFICE,
+    state: (biz: BusinessRow): Ready => (notebooks.list(biz.id).some(n => n.active) ? {}
+      : notebookDrafts.pending(biz.id).length ? { hint: "Daftar hali ochilmagan — avval uning kartasidagi «Ha»ni bosing, bo'lmasa bu qoida bo'sh keladi." }
+        : { why: "Bu raqamlar hali hech qayerda yozilmayapti. Yaqin yo'li: daftar ochamiz — kerakli odamdan Telegram'da so'rab boraman, hisobni shundan chiqaraman." }),
   },
   knowledge: { what: "what the business itself told: prices, services, address, hours, saved facts and pages", employees: EVERYONE, state: here },
   web: {
@@ -71,13 +79,13 @@ const SOURCES = {
   },
   ads_pause: { what: 'ACTION: pause a Meta ad campaign', employees: ['target'] as const, state: ads },
   // ─── Hozircha yo'q: qoida tuzilmaydi, egasiga yaqin yo'li aytiladi ───
-  staff_attendance: never('when staff came, left, were late or absent', "Xodimlarning keldi-ketdisi hech qayerda yozilmaydi. Yaqin yo'li: ish joyiga qaragan kamera bo'lsa — joy uzoq bo'sh qolganda xabar beraman."),
-  staff_results: never("each employee's own results: a seller's sales, an operator's replies, KPI, bonus (a clinic's doctors are in crm)", "Qaysi xodim nechta sotgani yoki javob bergani yozilmaydi, shuning uchun har bir xodim bo'yicha hisob, KPI yoki bonus chiqarib bo'lmaydi. Yaqin yo'li: umumiy raqamlar (murojaat, javobsiz, qabul)."),
+  staff_attendance: never('when staff came, left, were late or absent', "Xodimlarning keldi-ketdisi o'zi yozilmaydi. Yaqin yo'li: davomat daftari — mas'ul odam har kuni Telegram'da belgilaydi, hisobini men chiqaraman. Ish joyiga qaragan kamera bo'lsa — joy uzoq bo'sh qolganda ham xabar beraman."),
+  staff_results: never("each employee's own results: a seller's sales, an operator's replies, KPI, bonus (a clinic's doctors are in crm)", "Qaysi xodim nechta sotgani o'zi yozilib bormaydi. Yaqin yo'li: daftar — kun oxirida har bir xodimdan Telegram'da o'z natijasini so'rayman, keyin har biri bo'yicha hisobni chiqaraman."),
   call_content: never('what was said in phone calls, quality of calls', "Qo'ng'iroqda nima deyilgani qoidaga berilmaydi — hozir faqat qo'ng'iroqlar soni va o'tkazib yuborilgani ma'lum."),
-  stock: never('stock, warehouse balance, goods running out', "Ombor qoldig'i Palantir'ga ulanmagan, nechta mol qolganini bilmayman. Yaqin yo'li: belgilangan kuni omborni tekshirishni eslataman."),
+  stock: never('stock, warehouse balance, goods running out', "Ombor dasturi ulanmagan, nechta mol qolganini o'zim ko'rmayman. Yaqin yo'li: qoldiq daftari — belgilangan vaqtda mas'ul odamdan Telegram'da so'rab yozib boraman, qancha qolganini shundan aytaman."),
   bank: never('bank account, card balance, incoming transfers', "Bank hisobi va kartaga Palantir ulanmaydi (pul zonasi yopiq). Yaqin yo'li: to'lov kunini eslataman."),
-  sheets: never('a live Google Sheets or Excel table', "Google Sheets yoki Excel jadvali doimiy ulanmagan. Yaqin yo'li: faylni shu yerga yuborsangiz, bir marta o'qib beraman."),
-  other_crm: never('another CRM, POS, delivery or accounting program: amoCRM, Bitrix24, 1C, iiko, Uzum, Express24', "Bu dastur Palantir'ga ulanmagan — undagi sotuv, buyurtma va qoldiqni ko'rmayman (hozir faqat DentaCRM ulanadi)."),
+  sheets: never('a live Google Sheets or Excel table', "Google Sheets yoki Excel jadvali doimiy ulanmagan. Yaqin yo'li: shu jadvalni Palantir daftari qilib ochamiz — xodimdan Telegram'da so'rab to'ldiraman; faylni shu yerga yuborsangiz, bir marta o'qib ham beraman."),
+  other_crm: never('another CRM, POS, delivery or accounting program: amoCRM, Bitrix24, 1C, iiko, Uzum, Express24', "Bu dastur Palantir'ga ulanmagan — undagi sotuv, buyurtma va qoldiqni ko'rmayman (hozir faqat DentaCRM ulanadi). Yaqin yo'li: daftar — kerakli raqamni kun oxirida mas'ul odamdan so'rab yozib boraman."),
   reviews: never('new reviews on Google, 2GIS, Yandex', "Google, 2GIS va Yandex'dagi sharhlar kuzatilmaydi. Yaqin yo'li: haftada bir marta sharhlarni ko'rib chiqishni eslataman."),
   website_stats: never('website visits and orders', "Saytga kirganlar va sayt buyurtmalari ulanmagan — ularni ko'rmayman."),
   instant_event: never("react the moment something happens that is NOT one of the `on`, `metric`, `silent` or camera conditions of propose_rule: an ad result, a website order, a review, a delivery, a person's birthday", "Bu voqeani dastur o'zi ko'rmaydi, shuning uchun u bo'lgan zahoti ayta olmayman. Darhol ayta olganlarim: yangi mijoz, mijoz xabari, o'tkazib yuborilgan qo'ng'iroq, yangi so'rov, qabulga yozilish, to'lov (DentaCRM) va kamera. Reklama raqamini kuniga belgilangan soatda tekshiraman."),

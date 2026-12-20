@@ -3,11 +3,14 @@
  * va /sorovlar buyrug'i. Egasi ham, xodim ham bir xil ishlaydi; farqi — xodim yordamchi bilan gaplashmaydi.
  */
 import type { Context, Telegram } from 'telegraf';
-import { businesses, leads, relays } from '../db';
+import { businesses, leads, relays, type BusinessRow } from '../db';
 import { ownerWrites, sendToLead } from '../inbox/core';
 import { dialFor } from '../phone/index';
+import { askText } from '../../src/lib/notebook';
+import { noteAnswer, noteMenu } from '../notebook/ask';
+import { asks, notebooks } from '../notebook/store';
 import { MISSED_TEXT, RequestError, actorOf, addResult, closeRequest, extraOf, noAnswer, sendCardTo, type TeamOutlet } from './index';
-import { replyCards, requestCards, requests, staff } from './store';
+import { replyCards, requestCards, requests, staff, type StaffRow } from './store';
 
 const CODES = new Set(['qd', 'qn', 'qm', 'qx', 'qc']);
 /** Bitta /sorovlar buyrug'ida shuncha karta (qolgani — panelda) */
@@ -87,6 +90,9 @@ export async function requestReply(chatId: string, replyTo: number | undefined, 
   }
 }
 
+/** Shu xodim to'ldiradigan ishlab turgan daftarlar */
+const booksOf = (s: StaffRow) => notebooks.list(s.businessId).filter(n => n.active && n.people.includes(s.id));
+
 /** Xodim yozdi (egasi emas). Qaytadi: bu xodim chatimi */
 export async function staffText(ctx: Context, text: string): Promise<boolean> {
   const chatId = String(ctx.chat!.id);
@@ -108,8 +114,14 @@ export async function staffText(ctx: Context, text: string): Promise<boolean> {
     }
     return true;
   }
+  if (await noteAnswer(chatId, text, { replyTo })) return true;
+  if (s.role === 'worker') {
+    if (/^\/start\b/i.test(text)) await noteMenu(chatId, new Date());
+    else await ctx.reply("Bu yerda daftar savollariga javob berasiz — savol vaqti kelganda o'zi keladi.\n/daftar — o'zim yozaman yoki yozganimni tuzataman");
+    return true;
+  }
   if (/^\/(sorovlar|so'rovlar|start)\b/i.test(text)) { await listOpen(ctx); return true; }
-  await ctx.reply("Mijozlar yozganda javob taklifi, qo'ng'iroq qilishni so'rasa yoki shikoyat qilsa — so'rov kartasi shu yerga keladi.\n\n✅ «Yuborish» — taklif mijozga ketadi.\n↩️ Mijozga o'zingiz yozish yoki so'rov natijasi: kartaga «Reply» qiling.\n/sorovlar — ochiq so'rovlar");
+  await ctx.reply("Mijozlar yozganda javob taklifi, qo'ng'iroq qilishni so'rasa yoki shikoyat qilsa — so'rov kartasi shu yerga keladi.\n\n✅ «Yuborish» — taklif mijozga ketadi.\n↩️ Mijozga o'zingiz yozish yoki so'rov natijasi: kartaga «Reply» qiling.\n/sorovlar — ochiq so'rovlar" + (booksOf(s).length ? '\n/daftar — daftarlaringiz' : ''));
   return true;
 }
 
@@ -124,6 +136,20 @@ export async function listOpen(ctx: Context): Promise<void> {
   for (const r of open) await sendCardTo(actor.biz, r, String(ctx.chat!.id));
 }
 
+/** Xodim ulanguncha yetib bormagan savol shu muddatgacha unga baribir beriladi (bir necha daqiqada, notebook/run.ts) */
+const REVIVE_MS = 12 * 3_600_000;
+
+/** Daftar to'ldiruvchi ulandi: nima so'ralishi va qachon — darhol aytiladi. Mijozlar va so'rovlar unga ko'rinmaydi */
+async function greetWorker(ctx: Context, s: StaffRow, biz: BusinessRow): Promise<void> {
+  const books = booksOf(s);
+  await ctx.reply([
+    `✅ ${s.name}, siz «${biz.profile.name}»ga ulandingiz.`, '',
+    ...(books.length ? ['Siz to\'ldiradigan daftarlar:', ...books.map(n => `📒 ${n.name} — ${askText(n.ask, n.mode)}`), '', 'Vaqti kelganda qisqa savollar beraman: yozib yoki ovoz bilan javob berasiz.'] : ["Sizga daftar biriktirilganda, savollar shu yerga keladi."]),
+    "/daftar — o'zingiz yozish yoki yozganingizni tuzatish",
+  ].join('\n'));
+  if (biz.ownerChatId) await ctx.telegram.sendMessage(biz.ownerChatId, `👤 ${s.name} Telegram'ga ulandi${books.length ? ` — «${books.map(n => n.name).join('», «')}» savollari endi unga boradi` : ''}.`).catch(() => {});
+}
+
 /** Xodim panel bergan havolani bosdi: shu Telegram — qabulxona */
 export async function linkStaff(ctx: Context, code: string): Promise<void> {
   const chatId = String(ctx.chat!.id);
@@ -132,6 +158,8 @@ export async function linkStaff(ctx: Context, code: string): Promise<void> {
   if (!s || !biz?.active) { await ctx.reply('Havola eskirgan — paneldan yangisini oling.'); return; }
   if (businesses.byOwnerChat(chatId)) { await ctx.reply("Bu Telegram biznes egasiga ulangan. Xodim havolasini xodimning o'z Telegram'ida oching."); return; }
   staff.link(s.id, chatId, null);
+  asks.revive(s.id, chatId, new Date(Date.now() - REVIVE_MS).toISOString());
+  if (s.role === 'worker') return greetWorker(ctx, s, biz);
   await ctx.reply([
     `✅ ${s.name}, siz «${biz.profile.name}» qabulxonasiga ulandingiz.`,
     '',

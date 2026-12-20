@@ -72,18 +72,21 @@ const toRow = (r: Record<string, unknown>): Row => ({
 const FIELD: Record<string, string> = {
   title: 'Nomi', due_at: 'Vaqti', notes: 'Izoh', name: 'Ism', phone: 'Telefon', text: 'Matn', note: 'Izoh', fact: 'Fakt', kind: 'Turi',
   customer_id: 'Mijoz', patient: 'Bemor', patient_id: 'Bemor', doctor: 'Shifokor', at: 'Vaqti', start: 'Vaqti', amount: "Summa", goal: 'Topshiriq',
+  notebook: 'Daftar', entries: 'Yozuvlar', values: 'Qiymat', day: 'Kun', person: 'Kimniki', row_id: 'Yozuv',
   task: 'Topshiriq', message: 'Xabar', topic: 'Mavzu', result: 'Natija', outcome: 'Natija', stage: 'Bosqich', url: 'Manzil', query: "So'rov",
 };
 const DETAIL_LINES = 6, DETAIL_CHARS = 220;
 
+/** Ichma-ich maydonlar ham egasi o'qiydigan ko'rinishda: «Kun: 2026-12-20, Qiymat: Sotilgan kofe: 12» */
+const flatText = (v: unknown): string => (Array.isArray(v) ? v.map(flatText).join('; ') : v && typeof v === 'object'
+  ? Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== '').map(([k, x]) => `${FIELD[k] ?? k}: ${flatText(x)}`).join(', ') : String(v));
 /** Kirishdan egasiga ko'rsatiladigan qatorlar (sof): bo'sh maydonlar tashlanadi, uzun matn qisqartiriladi */
 export function detailsOf(input: unknown): string[] {
   if (!input || typeof input !== 'object') return [];
   const lines: string[] = [];
   for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
     if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) continue;
-    const text = typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : JSON.stringify(v);
-    const flat = text.replace(/\s+/g, ' ').trim();
+    const flat = flatText(v).replace(/\s+/g, ' ').trim();
     lines.push(`${FIELD[k] ?? k}: ${flat.length > DETAIL_CHARS ? `${flat.slice(0, DETAIL_CHARS - 1)}…` : flat}`);
     if (lines.length >= DETAIL_LINES) break;
   }

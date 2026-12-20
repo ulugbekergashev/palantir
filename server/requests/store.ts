@@ -2,7 +2,7 @@
  * So'rovlar (mijoz xodimdan nimadir kutyapti: qo'ng'iroq, qabul, surish, shikoyat), ularning Telegram kartalari va xodimlar.
  * Har bir so'rov biznes id'si bilan cheklangan.
  */
-import type { LeadRequest, RequestKind, RequestSource, RequestStatus, StaffAccess, StaffMember } from '../../src/types';
+import type { LeadRequest, RequestKind, RequestSource, RequestStatus, StaffAccess, StaffMember, StaffRole } from '../../src/types';
 import { newId, sql, type Row } from '../db';
 
 sql.exec(`
@@ -127,20 +127,24 @@ export const replyCards = {
 export interface StaffRow extends StaffMember { businessId: string; chatId: string | null; linkCode: string; passwordHash: string | null; tokenVer: number }
 const toAccess = (v: unknown): StaffAccess | null => (v === 'reception' || v === 'manager' ? v : null);
 const toStaff = (r: Row): StaffRow => ({
-  id: String(r.id), businessId: String(r.business_id), name: String(r.name), role: 'reception', chatId: sql.str(r.chat_id),
+  id: String(r.id), businessId: String(r.business_id), name: String(r.name), role: r.role === 'worker' ? 'worker' : 'reception', chatId: sql.str(r.chat_id),
   linkCode: String(r.link_code), linked: r.chat_id != null, createdAt: String(r.created_at),
   login: sql.str(r.login), access: toAccess(r.access), seenAt: sql.str(r.seen_at), passwordHash: sql.str(r.password_hash), tokenVer: Number(r.token_ver ?? 0),
 });
 
+/** Bir biznesda ko'pi bilan shuncha xodim (qabulxona va daftar to'ldiruvchilar birga) */
+export const MAX_STAFF = 30;
+
 export const staff = {
   /** Yangi xodim: Telegram'da havolani bosgach ulanadi */
-  create(businessId: string, name: string): StaffRow {
+  create(businessId: string, name: string, role: StaffRole = 'reception'): StaffRow {
     const id = newId(8);
-    sql.run('INSERT INTO staff (id, business_id, name, link_code, created_at) VALUES (?, ?, ?, ?, ?)', id, businessId, name, newId(12), sql.nowIso());
+    sql.run('INSERT INTO staff (id, business_id, name, role, link_code, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, businessId, name, role, newId(12), sql.nowIso());
     return sql.one('SELECT * FROM staff WHERE id = ?', toStaff, id)!;
   },
   list: (businessId: string) => sql.many('SELECT * FROM staff WHERE business_id = ? ORDER BY created_at', toStaff, businessId),
-  linked: (businessId: string) => sql.many('SELECT * FROM staff WHERE business_id = ? AND chat_id IS NOT NULL ORDER BY created_at', toStaff, businessId),
+  /** So'rov kartasini oladiganlar: Telegram'ga ulangan qabulxona. Daftar to'ldiruvchi (worker) bu yerda yo'q — mijozlar unga ko'rinmaydi */
+  reception: (businessId: string) => sql.many("SELECT * FROM staff WHERE business_id = ? AND chat_id IS NOT NULL AND role <> 'worker' ORDER BY created_at", toStaff, businessId),
   byCode: (code: string) => sql.one('SELECT * FROM staff WHERE link_code = ?', toStaff, code),
   byChat: (chatId: string) => sql.one('SELECT * FROM staff WHERE chat_id = ?', toStaff, chatId),
   /** Havola bosildi: shu Telegram chat shu xodimniki (boshqa xodimga ulangan bo'lsa — o'sha bo'shatiladi) */
@@ -150,6 +154,7 @@ export const staff = {
       sql.run('UPDATE staff SET chat_id = ?, name = COALESCE(?, name), link_code = ? WHERE id = ?', chatId, name, newId(12), id);
     });
   },
+  setRole: (businessId: string, id: string, role: StaffRole) => sql.run('UPDATE staff SET role = ? WHERE business_id = ? AND id = ?', role, businessId, id),
   remove: (businessId: string, id: string) => sql.run('DELETE FROM staff WHERE business_id = ? AND id = ?', businessId, id),
   byId: (businessId: string, id: string) => sql.one('SELECT * FROM staff WHERE business_id = ? AND id = ?', toStaff, businessId, id),
   /** Panelga kirish uchun (login hamma bizneslar bo'yicha yagona) */

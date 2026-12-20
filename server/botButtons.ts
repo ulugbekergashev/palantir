@@ -3,7 +3,7 @@
  * pul yozuvi, ikkinchi miya, vazifalar va javob takliflari. bot.ts dan ajratilgan; bot ichidagi ishlar d orqali keladi.
  */
 import type { Context, Telegraf } from 'telegraf';
-import type { Artifact } from '../src/types';
+import type { Artifact, NotebookCard } from '../src/types';
 import { addDays, dueLabel, iso, stamp } from '../src/lib/week';
 import { resetConversation } from './agent';
 import { b, cut, detach, esc, ignoreUnchanged, kb, RECALL_SHOWN, reminderText, toast } from './botKit';
@@ -22,6 +22,8 @@ import { OWN_CODE, ownButton } from './outreach/offer';
 import { APPROVE_CODE, REJECT_CODE, approvalKeyboard, decideApproval } from './permissions';
 import { RULE_NO, RULE_YES, decideRule, ruleHtml, ruleKeyboard } from './orders/drafts';
 import { ownerBy } from './orders/history';
+import { noteButton } from './notebook/ask';
+import { NOTEBOOK_NO, NOTEBOOK_YES, decideNotebook, notebookHtml, notebookKeyboard } from './notebook/drafts';
 import { cancelPost, posts, publishPost } from './marketing/posts';
 import { ContentError, cancelDraft, publishDraft } from './content/factory';
 import { TargetError, cancel as cancelCampaign, launch as launchCampaign, pause as pauseCampaign } from './ads/campaigns';
@@ -53,20 +55,24 @@ export interface ButtonDeps {
   sendFollowup(biz: BusinessRow, id: string): Promise<{ sent: number; failed: number }>;
   cancelFollowup(biz: BusinessRow, id: string): Promise<void>;
   sendArtifacts(biz: BusinessRow, chat: string, artifacts: Artifact[]): Promise<void>;
+  sendInvites(biz: BusinessRow, chat: string, card: NotebookCard): Promise<void>;
 }
 
 export function registerButtons(bot: Telegraf, d: ButtonDeps): void {
   const tg = bot.telegram;
-  const { handleOwner, sendHtml, sendInterview, refreshMoney, sendFollowup, cancelFollowup, sendArtifacts } = d;
+  const { handleOwner, sendHtml, sendInterview, refreshMoney, sendFollowup, cancelFollowup, sendArtifacts, sendInvites } = d;
 
   // ─── Tugmalar ──────────────────────────────────────────────────────────────
   bot.on('callback_query', async ctx => {
     const data = 'data' in ctx.callbackQuery ? ctx.callbackQuery.data : '';
-    const [code, id] = data.split('|');
+    const [code, id, arg = ''] = data.split('|');
     // So'rov kartasi: egasi va qabulxona xodimlari bosadi
     if (await requestButton(ctx, code, id)) return;
     // Murabbiy kursi (hr/train.ts): xodim bosadi — test, javob, keyingi dars. Bosilgan savol tugmalari olinadi (qayta javob bo'lmasin)
     if (ctx.chat?.type === 'private') {
+      // Daftar savoli (notebook/ask.ts): xodim ham, egasi ham bosadi
+      const noted = await noteButton(String(ctx.chat.id), code, id ?? '', arg, ctx.callbackQuery.message?.message_id ?? null);
+      if (noted !== null) return toast(ctx, cut(noted, 190));
       const taught = await trainingButton(String(ctx.chat.id), code, id ?? '');
       if (taught !== null) {
         await ctx.editMessageReplyMarkup(undefined).catch(() => {});
@@ -90,6 +96,15 @@ export function registerButtons(bot: Telegraf, d: ButtonDeps): void {
       const d = decideRule(ownerBiz.id, id, code === RULE_YES, ownerBy(ownerBiz, 'telegram'));
       await toast(ctx, cut(d.text, 190), d.ok ? undefined : { show_alert: true });
       if (msg && d.rule) await tg.editMessageText(ownerBiz.ownerChatId!, msg.message_id, undefined, ruleHtml(d.rule), { parse_mode: 'HTML', reply_markup: ruleKeyboard(d.rule) }).catch(ignoreUnchanged).catch(() => {});
+      return;
+    }
+    // Suhbatda taklif qilingan daftar (notebook/drafts.ts): faqat egasi ochadi; ulanmagan xodimlarning havolasi shu zahoti keladi
+    if (code === NOTEBOOK_YES || code === NOTEBOOK_NO) {
+      if (!ownerBiz) return toast(ctx, 'Bu tugma eskirgan');
+      const n = decideNotebook(ownerBiz.id, id, code === NOTEBOOK_YES), chat = ownerBiz.ownerChatId!;
+      await toast(ctx, cut(n.text, 190), n.ok ? undefined : { show_alert: true });
+      if (msg && n.card) await tg.editMessageText(chat, msg.message_id, undefined, notebookHtml(n.card), { parse_mode: 'HTML', reply_markup: notebookKeyboard(n.card) }).catch(ignoreUnchanged).catch(() => {});
+      if (n.ok && n.card) await sendInvites(ownerBiz, chat, n.card);
       return;
     }
     // Kompyuterdagi ish: xavfli amalga ruxsat, to'xtatish, brauzer oynasini yopish

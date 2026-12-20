@@ -27,6 +27,8 @@ export interface TeamOutlet {
   edit(chatId: string, messageId: number, html: string, keyboard?: InlineKeyboardMarkup): Promise<void>;
 }
 let outlet: TeamOutlet | null = null;
+/** Daftar savollari ham shu yo'l bilan ketadi (notebook/ask.ts) */
+export const teamOutletNow = (): TeamOutlet | null => outlet;
 export const setTeamOutlet = (o: TeamOutlet | null) => { outlet = o; };
 /** Shu biznes kompyuteridan qo'ng'iroq qilsa bo'ladimi (MicroSIP ulangan) — kartada «📞 Kompyuterdan» tugmasi */
 let canDial: (bizId: string) => boolean = () => false;
@@ -55,19 +57,19 @@ interface Recipient { chatId: string; name: string }
 export const reachesOwner = (biz: BusinessRow, kind: RequestKind): boolean => recipients(biz, kind).some(x => x.chatId === biz.ownerChatId);
 
 function recipients(biz: BusinessRow, kind?: RequestKind): Recipient[] {
-  const team = staff.linked(biz.id).map((s: StaffRow) => ({ chatId: s.chatId!, name: s.name }));
+  const team = staff.reception(biz.id).map((s: StaffRow) => ({ chatId: s.chatId!, name: s.name }));
   const ownerTo = biz.ownerChatId ? [{ chatId: biz.ownerChatId, name: biz.profile.ownerName || 'Egasi' }] : [];
   if (kind === 'complaint' && ownerTo.length) return ownerTo;
   return [...team, ...(!team.length || biz.profile.requestsCopy !== false ? ownerTo : [])];
 }
 
-/** Telegram chat — shu biznesning egasi yoki xodimi bo'lsa, uning ismi (tugma bosgan, kartaga yozgan) */
+/** Telegram chat — shu biznesning egasi yoki qabulxona xodimi bo'lsa, uning ismi (tugma bosgan, kartaga yozgan). Daftar to'ldiruvchi — yo'q */
 export function actorOf(chatId: string): { biz: BusinessRow; name: string; isOwner: boolean } | null {
   const owner = businesses.byOwnerChat(chatId);
   if (owner) return { biz: owner, name: owner.profile.ownerName || 'Egasi', isOwner: true };
   const s = staff.byChat(chatId);
   const biz = s && businesses.byId(s.businessId);
-  return s && biz?.active ? { biz, name: s.name, isOwner: false } : null;
+  return s && s.role !== 'worker' && biz?.active ? { biz, name: s.name, isOwner: false } : null;
 }
 
 // ─── Karta ───────────────────────────────────────────────────────────────────
