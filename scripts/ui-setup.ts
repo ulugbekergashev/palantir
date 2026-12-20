@@ -183,12 +183,14 @@ try {
   await page.getByRole('button', { name: 'Davom etish' }).click();
   await shot(page, 'usta-instagram');
   await page.getByRole('button', { name: 'Davom etish' }).click();
-  // SkyLine — asosiy operator (egasi qarori, 2026-12-06): birinchi va ochiq yorliq; faqat raqam va parol
+  // SkyLine — asosiy operator (egasi qarori, 2026-12-06): birinchi va ochiq yorliq; raqam, parol va ixtiyoriy login (bo'sh — raqamning o'zi)
   ok("telefon qadamida SkyLine (tavsiya) yorlig'i birinchi va ochiq",
     await page.getByRole('tab', { name: 'SkyLine (tavsiya)' }).getAttribute('aria-selected') === 'true');
   ok("T4: Gemini kaliti kiritilmagan — «telefonda AI javob bermaydi» ogohlantirishi", await page.getByRole('alert').filter({ hasText: 'Gemini kaliti kiritilmagan' }).isVisible());
-  ok("SkyLine yorlig'i: faqat raqam va parol — server, port, login va «parolsiz» so'ralmaydi",
-    await page.getByLabel('Raqam').isVisible() && await page.getByLabel('Parol').isVisible() && !(await page.getByLabel('Server manzili').count())
+  // «Raqam» aniq: «Login (raqamdan boshqa bo'lsa)» ham shu so'zni o'z ichiga oladi
+  ok("SkyLine yorlig'i: raqam, parol va ixtiyoriy login — server, port va «parolsiz» so'ralmaydi",
+    await page.getByLabel('Raqam', { exact: true }).isVisible() && await page.getByLabel('Parol').isVisible()
+      && await page.getByLabel("Login (raqamdan boshqa bo'lsa)").isVisible() && !(await page.getByLabel('Server manzili').count())
       && !(await page.getByLabel('Port').count()) && !(await page.getByLabel('Login', { exact: true }).count()) && !(await page.getByText('Parolsiz —').count()));
   await shot(page, 'usta-skyline');
   // T4: Uztelecom — login so'ralmaydi (raqamning o'zi)
