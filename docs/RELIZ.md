@@ -1,5 +1,11 @@
 Klinikalar shu kechasi o'zi yangilanadi. Yangilanishdan keyin biror narsa ishlamasa — Palantir o'zi oldingi nashrga qaytadi.
 
+## 0.4.46 da yangi
+
+- **Istagingizni gap bilan ayting:** Telegram'da, ovozda yoki panel suhbatida «har kuni kechqurun javobsiz mijoz bo'lsa ayt» yoki «lid 3 dollardan oshsa reklamani to'xtat» deysiz — Palantir mos AI xodimni tanlab, karta ko'rsatadi: kim, qachon, nima qiladi. «Ha, yoqilsin»ni bosganingizdan keyingina ishlaydi. Yoqilgan qoida xodimning «Topshiriqlar» sahifasida turadi, u yerda o'chirasiz.
+- **To'qimaydi:** qoidaga kerakli ma'lumot Palantir'da bo'lmasa (masalan, ombor ulanmagan) — qoida tuzmaydi, sababini aytadi. Siz aytmagan raqam yoki va'da qo'shilsa, kartada «tekshiring» deb belgilanadi.
+- **SkyLine — alohida login maydoni:** operator bergan login raqamdan boshqacha bo'lsa, uni alohida yozasiz. Bo'sh qoldirsangiz — login raqamning o'zi.
+
 ## 0.4.45 da yangi
 
 - **AI o'zi qo'ng'iroq qiladi:** Telegram'da «falonchiga qo'ng'iroq qilib, …ni so'ra» deysiz — AI reja kartasini ko'rsatadi, siz «📞 Qo'ng'iroq qilish»ni bossangizgina SkyLine raqamidan qo'ng'iroq qiladi. Natija, suhbat matni va yozuvi Telegram'ga keladi. AI bilan bo'lgan kiruvchi suhbatlar ham yozib olinadi va panelda tinglanadi.
