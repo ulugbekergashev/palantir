@@ -88,6 +88,12 @@ export function lineLogicTests(ok: Harness['ok']): void {
   ok("SkyLine: «+998 78 113-12-34» → pbx.skyline.uz:5060, login va raqam — 9 xona", sky.host === 'pbx.skyline.uz' && sky.port === 5060 && sky.login === '781131234' && sky.number === '781131234', JSON.stringify(sky));
   const skyConf = trunkConf(skylineTrunk('781131234'), 'Sky-1');
   ok("SkyLine: UDP, port yozilmaydi (5060), ro'yxatdan o'tadi login=raqam", /transport=udp/.test(skyConf) && /server_uri=sip:pbx\.skyline\.uz\n/.test(skyConf) && /client_uri=sip:781131234@pbx\.skyline\.uz\n/.test(skyConf), skyConf);
+  const skyOwn = skylineTrunk('781131234', ' sky-12345 ');
+  ok("SkyLine: alohida login berilsa — o'sha, raqam o'zgarmaydi", skyOwn.login === 'sky-12345' && skyOwn.number === '781131234', JSON.stringify(skyOwn));
+  ok("SkyLine: login raqamning o'zi (+998 bilan ham) — 9 xonali raqam", skylineTrunk('781131234', '+998 78 113-12-34').login === '781131234' && skylineTrunk('781131234', '').login === '781131234');
+  ok("SkyLine: raqamdan farqli raqamli login (100234) — o'sha", skylineTrunk('781131234', '100234').login === '100234');
+  ok("SkyLine: alohida login Asterisk'da ro'yxatdan o'tishda ishlatiladi, raqam — chiquvchi raqam",
+    /username=sky-12345\n/.test(trunkConf(skyOwn, 'Sky-1')), trunkConf(skyOwn, 'Sky-1'));
   let skyBad = '';
   try { skylineTrunk('12345'); } catch (e) { skyBad = (e as Error).message; }
   ok("SkyLine: 9 xonadan boshqa raqam — tushunarli xato", /9 xonali/.test(skyBad), skyBad);
@@ -222,12 +228,15 @@ export async function lineApiTests(h: Harness): Promise<void> {
   const check = await api('/api/phone/line/check', { token, body: {} });
   ok("T3: «Tekshirish» — holat qaytadi (sinov serverida Asterisk o'chiq, kutmaydi)", check.status === 200 && check.json.line?.status?.asterisk === false && check.json.line.trunk?.auth === 'ip', JSON.stringify(check.json).slice(0, 200));
   ok("T3: «Tekshirish» kirishsiz — 401", (await api('/api/phone/line/check', { body: {} })).status === 401);
-  // SkyLine: panel faqat raqam va parol yuboradi; boshqa server/port/login/parolsiz kelsa ham — server o'zi SkyLine sozlamasini qo'yadi
-  const skyTrunk = await api('/api/phone/line/trunk', { method: 'PUT', token, body: { host: 'boshqa.uz', port: 5070, login: 'x', number: '998781131234', password: 'Sky-parol-1', auth: 'ip', operator: 'skyline' } });
+  // SkyLine: boshqa server/port yoki parolsiz kelsa ham — server o'zi SkyLine sozlamasini qo'yadi; login raqamning o'zi bo'lsa — 9 xona
+  const skyTrunk = await api('/api/phone/line/trunk', { method: 'PUT', token, body: { host: 'boshqa.uz', port: 5070, login: '998781131234', number: '998781131234', password: 'Sky-parol-1', auth: 'ip', operator: 'skyline' } });
   const st2 = skyTrunk.json.line?.trunk;
   ok("SkyLine: saqlandi — pbx.skyline.uz:5060, login=raqam (9 xona), parol bilan, operator skyline",
     skyTrunk.status === 200 && st2?.host === 'pbx.skyline.uz' && st2.port === 5060 && st2.login === '781131234' && st2.number === '781131234' && st2.auth === 'password' && st2.operator === 'skyline' && skyTrunk.json.line.provider === 'manual',
     JSON.stringify(skyTrunk.json).slice(0, 300));
+  const skyOwnApi = await api('/api/phone/line/trunk', { method: 'PUT', token, body: { host: 'pbx.skyline.uz', port: 5060, login: 'sky-12345', number: '781131234', operator: 'skyline' } });
+  ok("SkyLine: alohida login saqlanadi, parol bo'sh — eskisi qoladi", skyOwnApi.status === 200 && skyOwnApi.json.line?.trunk?.login === 'sky-12345' && skyOwnApi.json.line.trunk.number === '781131234' && skyOwnApi.json.line.trunk.auth === 'password',
+    JSON.stringify(skyOwnApi.json).slice(0, 300));
   ok("SkyLine: noto'g'ri raqam — 400", (await api('/api/phone/line/trunk', { method: 'PUT', token, body: { host: 'pbx.skyline.uz', login: '1', number: '1234', password: 'p', operator: 'skyline' } })).status === 400);
   await api('/api/phone/line/trunk', { method: 'PUT', token, body: { host: 'sip2.uztelecom.uz', port: 5070, login: '712000000', number: '712000000', password: 'Maxfiy-parol-1' } });
   // «Boshqa operator» shakliga Zadarma SIP'i yozilgan (API kalitlarisiz) — baribir Zadarma: Uztelecom/Sarkor shakli u bilan to'lib ochilmasin

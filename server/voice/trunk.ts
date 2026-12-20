@@ -11,15 +11,22 @@ export type TrunkState = 'none' | 'registered' | 'failed' | 'unknown';
 /** SkyLine (sip.skyline.uz): server, port va UDP'ni operatorning o'zi tasdiqlagan (2026-11-18). Faqat yuridik shaxsga beriladi */
 export const SKYLINE_HOST = 'pbx.skyline.uz';
 
+/** «+998 78 113-12-34» → «781131234»: +998, bo'shliq va chiziqlar olib tashlanadi */
+const uzLocal = (value: string) => {
+  const digits = value.replace(/\D/g, '');
+  return digits.length === 12 && digits.startsWith('998') ? digits.slice(3) : digits;
+};
+
 /**
- * SkyLine raqami → to'liq sozlama: login — 9 xonali raqamning o'zi (78113XXXX). Klinika «+998 78 113-12-34» deb yozsa ham bo'ladi —
- * +998, bo'shliq va chiziqlar olib tashlanadi
+ * SkyLine raqami → to'liq sozlama. Login odatda 9 xonali raqamning o'zi (78113XXXX); SkyLine alohida login bersa (to'lovdan keyin
+ * «login va parol» deb beradi — shakli jonli liniyada hali ko'rilmagan) — o'sha. Bo'sh yoki raqamning o'zi (har qanday yozuvda) — raqam
  */
-export function skylineTrunk(number: string): LineTrunk {
-  const digits = number.replace(/\D/g, '');
-  const local = digits.length === 12 && digits.startsWith('998') ? digits.slice(3) : digits;
+export function skylineTrunk(number: string, login = ''): LineTrunk {
+  const local = uzLocal(number);
   if (!/^\d{9}$/.test(local)) throw new Error("SkyLine raqami 9 xonali bo'lsin, masalan 781131234");
-  return { host: SKYLINE_HOST, port: 5060, login: local, number: local };
+  const given = login.trim();
+  const isNumber = !given || (/^[+\d\s()-]+$/.test(given) && uzLocal(given) === local);
+  return { host: SKYLINE_HOST, port: 5060, login: isNumber ? local : given, number: local };
 }
 
 /** Asterisk sozlama qatoridagi qiymat: qator uzilishi, izoh va bo'limni buzadigan belgilar o'tmaydi */

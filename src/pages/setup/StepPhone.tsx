@@ -71,26 +71,30 @@ function UztelecomForm({ line, onLine, notify }: StepProps) {
   );
 }
 
-/** SkyLine: faqat raqam va parol — server (pbx.skyline.uz), port va loginni server o'zi qo'yadi (server/voice/trunk.ts skylineTrunk) */
+/**
+ * SkyLine: raqam va parol — server (pbx.skyline.uz) va portni server o'zi qo'yadi (server/voice/trunk.ts skylineTrunk). Login ixtiyoriy:
+ * bo'sh — raqamning o'zi; SkyLine alohida login bergan bo'lsa — shu yerga
+ */
 function SkylineForm({ line, onLine, notify }: StepProps) {
   const saved = line?.provider === 'manual' && line.trunk?.operator === 'skyline' ? line.trunk : null;
-  const [form, setForm] = useState({ number: saved?.number ?? '', password: '' });
+  const [form, setForm] = useState({ number: saved?.number ?? '', login: saved && saved.login !== saved.number ? saved.login : '', password: '' });
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
       const number = form.number.replace(/\D/g, '');
-      const r = await api.savePhoneTrunk({ host: 'pbx.skyline.uz', port: 5060, login: number, number, auth: 'password', operator: 'skyline', ...(form.password ? { password: form.password } : {}) });
+      const r = await api.savePhoneTrunk({ host: 'pbx.skyline.uz', port: 5060, login: form.login.trim() || number, number, auth: 'password', operator: 'skyline', ...(form.password ? { password: form.password } : {}) });
       onLine(r.line);
       setForm(f => ({ ...f, password: '' }));
       notify(r.warning ? `Saqlandi, lekin telefon xizmatiga o'rnatilmadi: ${r.warning}` : 'Saqlandi — raqam bir daqiqada ulanadi', !!r.warning);
     } catch (err) { notify((err as Error).message, true); } finally { setBusy(false); }
   };
   return (
-    <Card title="SkyLine raqami" description="SkyLine to'lovdan keyin bergan raqam va parol — boshqasini dastur o'zi qo'yadi. O'zbekistondagi istalgan internetda ishlaydi; kompyuterda VPN yoqiq bo'lsa, o'chiring.">
+    <Card title="SkyLine raqami" description="SkyLine to'lovdan keyin bergan raqam, login va parol — server va portni dastur o'zi qo'yadi. O'zbekistondagi istalgan internetda ishlaydi; kompyuterda VPN yoqiq bo'lsa, o'chiring.">
       <form onSubmit={submit} className="space-y-3">
         <Field label="Raqam"><TextInput value={form.number} onChange={e => setForm(f => ({ ...f, number: e.target.value }))} placeholder="781131234" inputMode="tel" required /></Field>
+        <Field label="Login (raqamdan boshqa bo'lsa)"><TextInput value={form.login} onChange={e => setForm(f => ({ ...f, login: e.target.value }))} placeholder="Login raqamning o'zi bo'lsa — bo'sh qoldiring" autoComplete="off" /></Field>
         <Field label="Parol"><TextInput type="password" value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} autoComplete="new-password" placeholder={saved ? "Saqlangan — o'zgarmasa bo'sh qoldiring" : ''} required={!saved} /></Field>
         <Button type="submit" variant="primary" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />} Saqlash va ulash</Button>
       </form>

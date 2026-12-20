@@ -192,7 +192,9 @@ function Trunk({ line, onLine, notify, operator }: LineProps & { operator: Trunk
   const replacing = !!line.trunk && !t;
   const uz = operator === 'uztelecom';
   const sky = operator === 'skyline';
-  const [form, setForm] = useState({ host: t?.host ?? '', port: String(t?.port ?? 5060), login: t?.login ?? '', number: t?.number ?? '', password: '' });
+  // SkyLine: login raqamning o'zi bo'lsa — maydon bo'sh ko'rinadi (ixtiyoriy, faqat SkyLine alohida login berganda to'ldiriladi)
+  const login = sky && t?.login === t?.number ? '' : t?.login ?? '';
+  const [form, setForm] = useState({ host: t?.host ?? '', port: String(t?.port ?? 5060), login, number: t?.number ?? '', password: '' });
   const [ipOnly, setIpOnly] = useState(!sky && t?.auth === 'ip');
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm(f => ({ ...f, [k]: e.target.value }));
@@ -205,7 +207,7 @@ function Trunk({ line, onLine, notify, operator }: LineProps & { operator: Trunk
       const number = sky ? form.number.replace(/\D/g, '') : form.number.trim();
       const r = await api.savePhoneTrunk({
         host: sky ? SKYLINE_HOST : form.host.trim(), port: sky ? 5060 : Number(form.port) || 5060,
-        login: uz || sky ? number : form.login.trim(), number,
+        login: uz ? number : sky ? form.login.trim() || number : form.login.trim(), number,
         auth: ipOnly ? 'ip' : 'password', operator, ...(!ipOnly && form.password ? { password: form.password } : {}),
       });
       onLine(r.line);
@@ -219,7 +221,7 @@ function Trunk({ line, onLine, notify, operator }: LineProps & { operator: Trunk
       <p className="mb-3 text-[12.5px] leading-snug text-[#8a909c]">
         {uz ? <>Uztelecom shartnomasidagi SIP ma'lumotlari: <b>softswitch manzili</b> (server), <b>raqam</b> va <b>parol</b>. Uztelecom raqami faqat
           Uztelecom internetida ishlaydi — klinika interneti boshqa provayderdan bo'lsa, raqam ulanmaydi.</>
-          : sky ? <>SkyLine to'lovdan keyin bergan <b>raqam</b> va <b>parol</b> — server va portni dastur o'zi qo'yadi. O'zbekistondagi istalgan
+          : sky ? <>SkyLine to'lovdan keyin bergan <b>raqam</b>, <b>login</b> va <b>parol</b> — server va portni dastur o'zi qo'yadi. O'zbekistondagi istalgan
             internetda ishlaydi. Kompyuterda VPN yoqiq bo'lsa, o'chiring: SkyLine faqat O'zbekiston IP manzilidan ulaydi.</>
           : <>Operator (Sarkor yoki boshqasi) bergan SIP ma'lumotlari: server manzili, login, parol va raqam.</>}
       </p>
@@ -231,6 +233,11 @@ function Trunk({ line, onLine, notify, operator }: LineProps & { operator: Trunk
         <div className={sky ? 'sm:col-span-2' : undefined}>
           <Label text="Raqam"><input className={input} value={form.number} onChange={set('number')} placeholder={sky ? '781131234' : '712000000'} inputMode="tel" required={uz || sky} /></Label>
         </div>
+        {sky && (
+          <div className="sm:col-span-2">
+            <Label text="Login (raqamdan boshqa bo'lsa)"><input className={input} value={form.login} onChange={set('login')} placeholder="Login raqamning o'zi bo'lsa — bo'sh qoldiring" autoComplete="off" /></Label>
+          </div>
+        )}
         {!sky && (
           <label className="flex items-start gap-2.5 text-[13px] text-[#d9dbe1] sm:col-span-2">
             <input type="checkbox" checked={ipOnly} onChange={e => setIpOnly(e.target.checked)} className="mt-0.5 accent-[#3fd6c3]" />

@@ -109,7 +109,7 @@ const TrunkSchema = z.object({
   password: SipText.max(128).optional(),
   /** ip — parolsiz: operator klinikaning IP manzilini biladi (Uztelecom ajratilgan IP bilan) */
   auth: z.enum(['password', 'ip']).default('password'),
-  /** skyline — server, port va login dastur o'zi qo'yadi (raqamdan) */
+  /** skyline — server va portni dastur o'zi qo'yadi; login — raqam (SkyLine alohida login bergan bo'lsa — o'sha) */
   operator: z.enum(['uztelecom', 'skyline', 'other']).default('other'),
 });
 /** Zadarma kabineti → Sozlamalar → API: Key va Secret (harf-raqam) */

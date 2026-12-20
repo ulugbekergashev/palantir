@@ -314,8 +314,9 @@ export async function applyLine(): Promise<void> {
  * ro'yxatdan o'tmaydi. Bo'sh parol — eskisi qoladi
  */
 export function saveTrunk(biz: BusinessRow, given: LineTrunk, password: string | null, givenAuth: TrunkAuth = 'password', operator: LineOperator = 'other'): void {
-  // SkyLine: server, port va login dasturda — klinika faqat raqam va parolni kiritadi; parolsiz rejimi yo'q
-  const t = operator === 'skyline' ? skylineTrunk(given.number) : given;
+  // SkyLine: server va port dasturda — klinika raqam va parolni kiritadi (login — raqamning o'zi, SkyLine alohida bergan bo'lsa — o'sha);
+  // parolsiz rejimi yo'q
+  const t = operator === 'skyline' ? skylineTrunk(given.number, given.login) : given;
   const auth: TrunkAuth = operator === 'skyline' ? 'password' : givenAuth;
   const cur = connections.get(biz.id, KIND);
   const s = secretsOf(biz.id);
