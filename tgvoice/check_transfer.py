@@ -2,7 +2,10 @@
 soxta AI (9096) qo'ng'iroqni sip_live.redirect_to_operator bilan administratorga buradi. Administrator telefoni ulanmagan bo'lsa,
 Asterisk qo'ng'iroqni AI'ga 3-rejimda («administrator ko'tarmadi») qaytarishi kerak.
 Telefon liniyasi o'rnatilgan bo'lishi kerak (install.sh); sip_live.py ishlashi shart emas, Palantir serveri — kerak (kim javob beradi).
-Ishga tushirish:  tgvoice\\.venv\\Scripts\\python.exe tgvoice\\check_transfer.py"""
+DIQQAT: bu kompyuterdagi JONLI telefon xizmatidan o'tadi — qaysi papkadan yurgizilmasin (klinika nusxasidan ham), o'sha xizmat ulangan
+Palantir'ga, egasining haqiqiy botiga tegishi mumkin (2026-11-17 va 12-20: egasiga soxta «qayta qo'ng'iroq qiling» kelgan). Shuning uchun
+--jonli bayrog'isiz ishlamaydi; faqat egasi ruxsat berganda.
+Ishga tushirish:  tgvoice\\.venv\\Scripts\\python.exe tgvoice\\check_transfer.py --jonli"""
 import asyncio
 import struct
 import subprocess
@@ -17,6 +20,9 @@ PORT = 9096          # extensions.conf, [sinov_otkazish] — AI_SOCKET
 CALLER = '998901112233'
 RING = 5             # administrator shuncha soniya jiringlaydi
 FRAME = 320          # 20 ms, 8 kHz
+# extensions.conf, [ai]: 3 soniyadan tez qo'yilgan qo'ng'iroq «AI band» sanaladi va egasiga «qayta qo'ng'iroq qiling» so'rovi ochiladi.
+# Soxta AI shundan uzoqroq turib qo'yadi — odatdagi suhbat tugagandek, so'rov ochilmaydi
+TALK_S = 5
 
 
 def wsl(cmd: str) -> str:
@@ -50,7 +56,7 @@ async def main() -> int:
                 except asyncio.TimeoutError:
                     result['closed'] = False
             elif mode == MISSED:
-                await asyncio.sleep(1)
+                await asyncio.sleep(TALK_S)
                 writer.write(struct.pack('>BH', HANGUP, 0))
                 await writer.drain()
                 back.set()
@@ -88,4 +94,7 @@ async def main() -> int:
 
 
 if __name__ == '__main__':
+    if '--jonli' not in sys.argv:
+        sys.exit("To'xtatildi: bu sinov jonli telefon xizmatiga qo'ng'iroq qiladi va egasining botiga xabar tushishi mumkin. "
+                 "Egasi ruxsat bergan bo'lsa — --jonli bilan yurgizing.")
     sys.exit(asyncio.run(main()))
