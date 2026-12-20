@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { api, type TeamDay as Day } from '../data/api';
 import { HUE, clock } from './agent';
+import { OwnShare } from './OwnShare';
 import { TEAM, memberHref } from './team';
 
 /** Lenta «jonli»: ekran ochiq tursa shuncha vaqtda yangilanadi (so'rov arzon — AI'siz, bazadan) */
@@ -24,6 +25,7 @@ export function TeamDay({ tick = 0 }: { tick?: number }) {
   return (
     <section aria-labelledby="jamoa-bugun" className="mt-10 w-full text-left">
       <h2 id="jamoa-bugun" className="mb-4 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[#9ba1ad]">Bugun jamoa nima qildi</h2>
+      {day.share && <OwnShare share={day.share} />}
       <div className={`grid items-start gap-3 ${day.timeline.length ? 'lg:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
         <ul className="flex flex-col divide-y divide-glass/[0.06] rounded-2xl border border-glass/[0.08] bg-glass/[0.03]">
           {day.members.map(m => {

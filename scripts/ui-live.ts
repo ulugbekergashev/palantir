@@ -324,6 +324,36 @@ try {
   await page.getByRole('radio', { name: /Men tasdiqlayman/ }).click();
   await shot('04-settings', true);
 
+  console.log('\n# O\'zi yozadigan xabarlar');
+  await go('sozlamalar/ruxsatlar');
+  const ownBox = page.getByRole('region', { name: "O'zi yozadigan xabarlar" });
+  ok("ishonch yig'ilmagan: tugma o'rnida necha tasdiq yig'ilgani", await visible(ownBox.getByText('/10 tasdiq', { exact: false }).first()) && await ownBox.getByRole('switch').count() === 0);
+  {
+    const odb = new DatabaseSync(join(dataDir, 'palantir.db'));
+    odb.exec('PRAGMA busy_timeout = 5000');
+    const biz = String((odb.prepare('SELECT id FROM businesses LIMIT 1').get() as { id: string }).id);
+    const add = odb.prepare("INSERT INTO outbound (id, business_id, text, lead_ids, status, sent_count, kind, decided_by, decided_at, created_at) VALUES (?, ?, 'Salom!', '[]', 'sent', 1, 'silent', ?, ?, ?)");
+    const at = new Date(Date.now() - 60_000).toISOString();
+    for (let i = 0; i < 10; i++) add.run(`uiown${i}`, biz, 'owner', at, at);
+    odb.close();
+  }
+  await page.reload({ waitUntil: 'networkidle' });
+  const silentSwitch = ownBox.getByRole('switch', { name: /Jim qolgan/ });
+  await silentSwitch.click();
+  ok("10 tasdiqdan keyin yoqiladi; kunlik chegara chiqadi va o'zgaradi", await visible(ownBox.getByRole('radiogroup', { name: "Kuniga ko'pi bilan" })) && await silentSwitch.getAttribute('aria-checked') === 'true'
+    && await ownBox.getByRole('radio', { name: '3', exact: true }).click().then(() => visible(ownBox.getByRole('radio', { name: '3', exact: true, checked: true }))));
+  await shot('04b-ozi-yozadi', true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  ok('telefonda sahifa yonga siljimaydi', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await ownBox.scrollIntoViewIfNeeded();
+  await shot('04c-ozi-yozadi-mobil');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await silentSwitch.click();
+  ok("bir bosishda to'xtaydi", await visible(ownBox.getByText('Siz tasdiqlaysiz')));
+  await nav('Bosh sahifa');
+  ok('bosh ekran: «Egasisiz yopilgan ishlar» foizi va sonlari', await visible(page.getByTestId('own-share').getByText(/\d+%/)));
+  await shot('04d-bosh-foiz', true);
+
   await go('sozlamalar/telegram');
   ok('telegram: ulash havolasi', (await page.getByRole('link', { name: "Telegram'da ochish" }).getAttribute('href'))?.includes('start=o-'));
   await page.getByLabel('Telefon raqamingiz').fill('+998 90 111 22 33');

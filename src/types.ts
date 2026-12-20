@@ -1,3 +1,5 @@
+import type { FollowKind } from './lib/outreach';
+
 /** Kontent tili */
 export type Lang = 'uz' | 'ru';
 
@@ -214,6 +216,12 @@ export interface Outbound {
   status: OutboundStatus;
   sentCount: number;
   createdAt: string;
+  /** Turi (bitta mijozga, kod aniqlagan — server/outreach); boshqa xabarlarda null: ular doim tugma bilan */
+  kind: FollowKind | null;
+  /** Kim hal qildi: egasi, xodim yoki Palantir'ning o'zi (egasi ruxsat bergan tur) */
+  decidedBy: 'owner' | 'staff' | 'palantir' | null;
+  /** Palantir nega o'zi yubormadi (tur ruxsat berilgan, lekin matn yoki vaziyat shubhali) — kartada ko'rinadi */
+  note: string | null;
 }
 
 /** Xotira yozuvining turi: qaror (kim, nima, nega), qoida (har doim shunday), fakt, afzallik (egasi nimani yoqtiradi), odat, kontakt */

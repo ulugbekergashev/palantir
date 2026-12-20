@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import type { CrewMember } from '../src/lib/crew';
 import type { Artifact } from '../src/types';
 import type { BusinessRow } from './db';
+import type { FollowKind } from '../src/lib/outreach';
 import { unknownNumber } from './inbox/offerGuard';
 
 /** Rasm bilan kelgan gapda tasdiqsiz yozadigan asbob chaqirilganda */
@@ -47,6 +48,11 @@ export interface ToolCtx {
   approved?: boolean;
   /** Shu javobda tuzilgan qoida kartalari (orders/tools.ts): taklif va tasdiq bitta javobda bo'lmaydi — egasi avval kartani ko'radi */
   ruleDrafts?: string[];
+  /**
+   * Ertalabki tayyorgarlik (Palantir o'zi boshlagan): kod tanlagan mijozlar va xabar turi. Egasi ruxsat bergan turdagi xabar faqat shu
+   * ro'yxatdagi mijozga tugmasiz ketadi (outreach/send.ts); suhbatda va jadvaldagi qoidada bu yo'q — u yerda doim «Yuborish» tugmasi
+   */
+  ownOutreach?: ReadonlyMap<string, FollowKind>;
   /** Doimiy ko'rsatma o'zgardi: shu javobdan keyin suhbat yangidan boshlanadi (agent.ts), keyingi gapdayoq yangi ko'rsatma ishlaydi */
   newSession?: boolean;
 }
@@ -75,9 +81,14 @@ const linksIn = (s: string): string[] => [...s.matchAll(LINK)].map(m => m[0].toL
  */
 export function assertOwnNumbers(ctx: ToolCtx, written: string, known: string): void {
   const trusted = `${ctx.ownerSaid ?? ''}\n${known}`;
-  const lower = trusted.toLowerCase();
-  if (unknownNumber(written, trusted) || linksIn(written).some(l => !lower.includes(l))) throw new ToolError(NUMBER_REFUSAL);
+  if (unknownNumber(written, trusted) || unknownLink(written, trusted)) throw new ToolError(NUMBER_REFUSAL);
 }
+
+/** Matnda ma'lumotlarda (known) yo'q havola yoki akkaunt nomi bormi (mijozga tugmasiz ketadigan xabar: outreach/logic.ts) */
+export const unknownLink = (text: string, known: string): boolean => {
+  const lower = known.toLowerCase();
+  return linksIn(text).some(l => !lower.includes(l));
+};
 
 export interface ToolDef<S extends z.ZodType> {
   description: string;

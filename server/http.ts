@@ -72,6 +72,7 @@ import { mountOrders } from './orders/routes';
 import { mountDirector } from './director/routes';
 import { lockedCrew, mountCrew, syncCrew, tariffGuard } from './crew';
 import { mountPermissions } from './permissions';
+import { mountOwnSending } from './outreach/routes';
 import { devEnabled } from './dev/projects';
 import { mountAttention } from './attention';
 import { mountTeamDay } from './teamDay';
@@ -239,6 +240,8 @@ export function createApp(bot: BotService) {
     if (s.st && (!member?.access || member.tokenVer !== s.stv)) return null;
     return { biz, support: s.sup === true, staff: member ?? null };
   };
+  /** Kim bosdi: egasining o'zimi yoki boshqa odammi (xodim, Palantir jamoasi) — ishonch hisobiga faqat egasining tasdig'i kiradi */
+  const actorOfRequest = (req: Request): 'owner' | 'staff' => { const s = sessionOf(req); return s && !s.support && !s.staff ? 'owner' : 'staff'; };
   const statusFor = (req: Request, biz: BusinessRow) => status(biz, bot, !!sessionOf(req)?.support);
 
   // Admin, ulash ustasi, anketa va ovozli agent (ichki xizmat) — faqat shu kompyuterda.
@@ -775,14 +778,14 @@ export function createApp(bot: BotService) {
 
   app.post('/api/followups/:id/send', asBiz(async (req, res, biz) => {
     try {
-      const r = await bot.sendFollowup(biz, String(req.params.id));
+      const r = await bot.sendFollowup(biz, String(req.params.id), actorOfRequest(req));
       res.json({ ...r, followup: outbound.get(biz.id, String(req.params.id)) });
     } catch (e) { fail(res, e); }
   }));
 
   app.post('/api/followups/:id/cancel', asBiz(async (req, res, biz) => {
     try {
-      await bot.cancelFollowup(biz, String(req.params.id));
+      await bot.cancelFollowup(biz, String(req.params.id), actorOfRequest(req));
       res.json({ followup: outbound.get(biz.id, String(req.params.id)) });
     } catch (e) { fail(res, e); }
   }));
@@ -901,6 +904,7 @@ export function createApp(bot: BotService) {
   mountDirector(app, { asBiz, fail });
   mountCrew(app, { asOwner, bad });
   // Ruxsatlar jadvali: «Ha» bosilganda yaratilgan hujjat va boshqalar Telegram'ga ham (ulangan bo'lsa)
+  mountOwnSending(app, { asOwner, bad });
   mountPermissions(app, { asOwner, bad, codeEnabled: devEnabled, deliver: async (biz, text, artifacts) => { if (bot.enabled && biz.ownerChatId) await bot.deliverReply(biz, text, artifacts); } });
   mountAttention(app, { asBiz });
   mountTeamDay(app, { asBiz });

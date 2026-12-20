@@ -315,7 +315,7 @@ function ownerWords(bizId: string, text: string): string {
 const deferrable = (channel: ChatEntry['channel'], o: { phone?: boolean; unattended?: boolean; as?: CrewMember; photo?: boolean; noDefer?: boolean }): channel is 'telegram' | 'web' =>
   (channel === 'telegram' || channel === 'web') && !o.phone && !o.unattended && !o.as && !o.photo && !o.noDefer;
 
-export function ask(bizId: string, channel: ChatEntry['channel'], text: string, opts: { /** Palantir o'zi yozgan so'rov: limit tufayli navbatga qo'yilmaydi (deferred.ts) */ noDefer?: boolean; voice?: boolean; /** Jurnalda ko'rinadigan matn (rasm yuborilganda: tavsif emas, qisqa belgi) */ display?: string; /** Gap rasm tavsifi bilan kelgan (toolkit.ts: fromPhoto) */ photo?: boolean; /** Jonli telefon qo'ng'irog'i: javob ovoz chiqarib o'qiladi */ phone?: boolean; /** Jadvaldagi topshiriq: egasi kuzatmayapti (toolkit.ts: unattended) */ unattended?: boolean; /** Topshiriq bajaruvchi xodim: alohida suhbat (egasi bilan suhbatga aralashmaydi), faqat uning asboblari */ as?: CrewMember } = {}): Promise<Reply> {
+export function ask(bizId: string, channel: ChatEntry['channel'], text: string, opts: { /** Palantir o'zi yozgan so'rov: limit tufayli navbatga qo'yilmaydi (deferred.ts) */ noDefer?: boolean; /** Ertalabki tayyorgarlik: kod tanlagan mijozlar va xabar turi (toolkit.ts) */ ownOutreach?: ToolCtx['ownOutreach']; voice?: boolean; /** Jurnalda ko'rinadigan matn (rasm yuborilganda: tavsif emas, qisqa belgi) */ display?: string; /** Gap rasm tavsifi bilan kelgan (toolkit.ts: fromPhoto) */ photo?: boolean; /** Jonli telefon qo'ng'irog'i: javob ovoz chiqarib o'qiladi */ phone?: boolean; /** Jadvaldagi topshiriq: egasi kuzatmayapti (toolkit.ts: unattended) */ unattended?: boolean; /** Topshiriq bajaruvchi xodim: alohida suhbat (egasi bilan suhbatga aralashmaydi), faqat uning asboblari */ as?: CrewMember } = {}): Promise<Reply> {
   return serial(bizId, async () => {
     const found = businesses.byId(bizId);
     if (!found) throw new Error('Biznes topilmadi');
@@ -343,7 +343,7 @@ export function ask(bizId: string, channel: ChatEntry['channel'], text: string, 
       const session = keep && prev
         ? { system: prev.system, startedAt: prev.startedAt, messages: prev.messages as Msg[] }
         : { system: buildSystem(biz), startedAt: new Date().toISOString(), messages: [] as Msg[] };
-      return run(biz, session, set, userText, keep, !!opts.photo, !!opts.phone, !!opts.unattended, undefined, said);
+      return run(biz, session, set, userText, keep, !!opts.photo, !!opts.phone, !!opts.unattended, undefined, said, opts.ownOutreach);
     };
     try {
       const r = await attempt(false).catch(e => {
@@ -370,10 +370,10 @@ export function ask(bizId: string, channel: ChatEntry['channel'], text: string, 
 }
 
 /** Obuna orqali (subscription/owner.ts): xato bo'lsa — shu gapda tayyorlangan narsalar egasiga baribir ko'rsatiladi */
-async function viaSubscription(biz: BusinessRow, userText: string, opts: { photo?: boolean; phone?: boolean; unattended?: boolean; as?: CrewMember; said?: string }) {
+async function viaSubscription(biz: BusinessRow, userText: string, opts: { photo?: boolean; phone?: boolean; unattended?: boolean; as?: CrewMember; said?: string; ownOutreach?: ToolCtx['ownOutreach'] }) {
   const crm = crmConnected(biz.id);
   const set = toolsetFor(biz, opts.as);
-  const ctx: ToolCtx = { biz, artifacts: [], fromPhoto: !!opts.photo, unattended: !!opts.unattended || !!opts.as, ownerSaid: opts.said, ownerNow: userText, ...(opts.as ? { as: opts.as } : {}) };
+  const ctx: ToolCtx = { biz, artifacts: [], fromPhoto: !!opts.photo, unattended: !!opts.unattended || !!opts.as, ownerSaid: opts.said, ownerNow: userText, ownOutreach: opts.ownOutreach, ...(opts.as ? { as: opts.as } : {}) };
   // Obuna limiti (pressure.ts): egasining savoli — live, jadvaldagi topshiriq — fondagi ish. Ichidagi asboblar (video, hujjat) shu navbatda
   const lane = currentLane() ?? (opts.unattended ? 'background' : 'live');
   const closed = laneClosedUntil(lane);
@@ -394,8 +394,8 @@ class PartialError extends Error {
   constructor(readonly cause: unknown, readonly artifacts: Artifact[]) { super('partial'); }
 }
 
-async function run(biz: BusinessRow, session: { system: string; startedAt: string; messages: Msg[] }, set: Toolset, userText: string, continuing: boolean, fromPhoto = false, phone = false, unattended = false, as?: CrewMember, said?: string) {
-  const ctx: ToolCtx = { biz, artifacts: [], fromPhoto, unattended, ownerSaid: said, ownerNow: userText, ...(as ? { as } : {}) };
+async function run(biz: BusinessRow, session: { system: string; startedAt: string; messages: Msg[] }, set: Toolset, userText: string, continuing: boolean, fromPhoto = false, phone = false, unattended = false, as?: CrewMember, said?: string, ownOutreach?: ToolCtx['ownOutreach']) {
+  const ctx: ToolCtx = { biz, artifacts: [], fromPhoto, unattended, ownerSaid: said, ownerNow: userText, ownOutreach, ...(as ? { as } : {}) };
   const messages = withOwnerText(session.messages, userText);
   // Xodim topshirig'i saqlanmaydi (egasi bilan suhbat o'z holicha qoladi)
   const save = (upTo: number) => {

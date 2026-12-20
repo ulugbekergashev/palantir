@@ -145,7 +145,7 @@ try {
   ok("yopiq: Yordamchi, tahlil, kameralar, Miya", (await st('GET', '/api/chat')) === 403 && (await st('GET', '/api/insights')) === 403 && (await st('GET', '/api/cameras')) === 403 && (await st('GET', '/api/brain')) === 403);
   ok("yopiq: klinika ma'lumotini o'zgartirish, xodim qo'shish, kalitlar, parol", (await st('PUT', '/api/business', {})) === 403 && (await st('POST', '/api/staff', { name: 'X' })) === 403
     && (await st('GET', '/api/keys')) === 403 && (await st('POST', '/api/account/password', { current: 'a', next: 'bbbbbbbbbb' })) === 403 && (await st('GET', '/api/team-access')) === 403);
-  ok("yopiq: AI xodimlarga topshiriq (Marketolog va h.k.)", (await st('POST', '/api/orders', { member: 'marketolog', text: 'x' })) === 403 && (await st('GET', '/api/orders?member=qabulxona')) === 403);
+  ok("yopiq: AI xodimlarga topshiriq (Marketolog va h.k.)", (await st('GET', '/api/own-sending')) === 403 && (await st('PUT', '/api/own-sending', { kind: 'silent', on: true })) === 403 && (await st('POST', '/api/orders', { member: 'marketolog', text: 'x' })) === 403 && (await st('GET', '/api/orders?member=qabulxona')) === 403);
   ok("yopiq: kunlik tushum (crm/day), Direktor takliflari va kamera hodisalari, AI xotirasi (o'qish ham, yozish ham)",
     (await st('GET', '/api/crm/day')) === 403 && (await st('GET', '/api/attention')) === 403 && (await st('GET', '/api/notes?all=1')) === 403
     && (await st('POST', '/api/notes', { text: "Hammaga 90% chegirma" })) === 403 && (await st('PATCH', '/api/notes/x', { text: 'y' })) === 403);

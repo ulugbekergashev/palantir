@@ -9,6 +9,7 @@
  */
 import type { Express, Request, Response } from 'express';
 import type { AgentEvent, OrderMember } from '../src/types';
+import type { OwnShare } from '../src/lib/outreach';
 import { periodDays } from '../src/lib/dashboard';
 import { iso } from '../src/lib/week';
 import { dashboard } from './analytics';
@@ -22,6 +23,8 @@ import './content/video';
 import { isClinic } from '../src/data/industries';
 import { crmConnected } from './crm/index';
 import { events } from './orders/store';
+import { ownShare } from './outreach/share';
+import { ownSending } from './outreach/store';
 import { teamFeed } from './feed';
 import { CREW, crewHas, type CrewMember } from '../src/lib/crew';
 
@@ -32,7 +35,8 @@ interface Deps { asBiz: (fn: (req: Request, res: Response, biz: BusinessRow) => 
 
 export interface DayFact { label: string; value: number }
 export interface DayMember { member: OrderMember; summary: string; facts: DayFact[] }
-export interface TeamDay { date: string; members: DayMember[]; timeline: AgentEvent[] }
+/** share — «egasisiz yopilgan ishlar» (outreach/share.ts); Qabulxona jamoada bo'lmasa — null */
+export interface TeamDay { date: string; members: DayMember[]; timeline: AgentEvent[]; share: OwnShare | null }
 
 /** Lentada shuncha yozuv (AI administrator kuniga o'nlab bemorga javob beradi — 12 tasi bir soatga ham yetmasdi) */
 const TIMELINE = 30;
@@ -43,19 +47,20 @@ const sentence = (parts: (string | false | 0)[]) => { const p = parts.filter(Boo
 function reception(biz: BusinessRow, now: Date, from: string): DayMember {
   const k = dashboard(biz, periodDays('today', now), now).kpi;
   const inq = k.inquiries.value, ans = k.answered.value, booked = k.booked.value, left = k.unanswered.value;
-  const drafts = outbound.countSince(biz.id, from);
+  const own = ownSending.sentToday(biz.id, now);
+  const drafts = outbound.countSince(biz.id, from) - own;
   const clinic = isClinic(biz.profile.industry, crmConnected(biz.id));
   // Javobi tayyor, egasining tasdig'ini kutayotganlar «hali javobsiz» deyilmaydi — ish Qabulxonada emas, egasida (I6)
   const ready = Math.min(left, new Set(replies.pendingList(biz.id, 200).map(r => r.leadId)).size);
   const waiting = left - ready;
   const tail = [waiting && `${waiting} tasi hali javobsiz`, ready && `${ready} tasiga javob tayyor — tasdiqingizni kutyapti`].filter(Boolean).join(', ');
-  const wrote = drafts ? ` Mijozlarga ${drafts} ta qayta yozish xabarini tayyorladi.` : '';
+  const wrote = `${own ? ` ${own} ta mijozga o'zi qayta yozdi.` : ''}${drafts > 0 ? ` Mijozlarga ${drafts} ta qayta yozish xabarini tayyorladi.` : ''}`;
   const summary = !inq ? `Bugun hali murojaat bo'lmadi — navbatchilikda.${wrote}`
     : `${inq} murojaatdan ${ans} tasiga javob berdi${k.answered.responseMin != null ? ` (o'rtacha ${k.answered.responseMin} daqiqada)` : ''}`
       + `${booked ? (clinic ? `, ${booked} kishini qabulga yozdi` : `, ${booked} ta kelishuv`) : ''}.${tail ? ` ${tail.replace(/^./, c => c.toUpperCase())}.` : ''}${wrote}`;
   return { member: 'qabulxona', summary, facts: [
     { label: 'Murojaat', value: inq }, { label: 'Javob berdi', value: ans }, { label: clinic ? 'Qabulga yozdi' : 'Kelishildi', value: booked }, { label: "So'rov qoldirdi", value: k.requests.value },
-    { label: 'Xabar tayyorladi', value: drafts },
+    { label: 'Xabar tayyorladi', value: Math.max(0, drafts) }, { label: "O'zi yozdi", value: own },
   ] };
 }
 
@@ -133,6 +138,7 @@ export function teamDay(biz: BusinessRow, now = new Date()): TeamDay {
   const t = events.tally(biz.id, from);
   return {
     date: today,
+    share: crewHas(biz, 'qabulxona') ? ownShare(biz.id, now) : null,
     // Faqat jamoadagi xodimlar; kamerasi yo'q, klinika emas — Kuzatuvchi ro'yxatda yo'q (bo'sh «Kamera 0» ko'rsatilmaydi)
     members: [
       ...(crewHas(biz, 'qabulxona') ? [reception(biz, now, from)] : []), assistant(biz, from, to, today),

@@ -545,6 +545,10 @@ function decide(messages: Msg[]): { content: Block[]; stop: string } {
   const stampMatch = /\[(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/.exec(lastOwnerText(messages));
   const tomorrow = stampMatch ? new Date(new Date(`${stampMatch[1]}T12:00:00`).getTime() + 86_400_000).toISOString().slice(0, 10) : '2000-01-01';
 
+  // Ertalabki tayyorgarlik (e2e-work): «ozi…» id'li mijozga bitta qisqa xabar; boshqa sinovlarda bunday id yo'q
+  const ownLead = said.includes('morning preparation') ? /\bozi[a-z0-9]+/.exec(said)?.[0] : undefined;
+  if (ownLead) return results.length ? done('Dilnozaga yozdim.') : call('draft_followup', { lead_ids: [ownLead], text: "Assalomu alaykum, Dilnoza! Savolingiz bo'lsa, bemalol yozing." });
+
   if (results.length) {
     const r = results[results.length - 1];
     const content = String(typeof r.content === 'string' ? r.content : JSON.stringify(r.content));

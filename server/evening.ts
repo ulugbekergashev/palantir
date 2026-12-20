@@ -1,5 +1,6 @@
 /**
- * Kechki BITTA xabar (B6, egasi qarori): kamera hisoboti, Palantir o'zi javob bergan mijozlar (B7), javob kutayotgan ish xabarlari
+ * Kechki BITTA xabar (B6, egasi qarori): kamera hisoboti, Palantir o'zi javob bergan (B7) va tugmasiz o'zi yozgan mijozlar
+ * (outreach/offer.ts), javob kutayotgan ish xabarlari
  * (Kotib, inbox/workChats.ts) va «Kun qanday o'tdi» savoli.
  * Avval uch alohida xabar edi (19:00 savol, kechki yig'ma, 20:00 kamera) va hammasi bitta «ertalabki xulosa» belgisiga bog'liq edi.
  *
@@ -18,6 +19,8 @@ import { autoDigestHtml } from './inbox/core';
 import { autoDigest } from './serviceStore';
 import { cameraReport, cameraSentToday, markCameraSent } from './camera/report';
 import { workEveningHtml } from './inbox/workChats';
+import { ownDigest } from './outreach/offer';
+import { ownSending } from './outreach/store';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const EVENING_WINDOW_H = 3, CAMERA_WINDOW_H = 4;
@@ -79,6 +82,8 @@ async function eveningFor(bot: BotService, biz: BusinessRow, now: Date, withCame
   const askNow = on && env.aiEnabled && biz.eveningDate !== day;
   const check = askNow ? eveningCheck(biz, now) : null;
   const digest = on && digestDay.get(biz.id) !== day ? autoDigestHtml(biz) : null;
+  // Yuborilgani bazada belgilanadi (digest_at): qayta yonish ikki marta aytmaydi; soati kelmagan kungi ham yo'qolmaydi
+  const wrote = on ? ownDigest(biz.id) : null;
   const work = on && workDay.get(biz.id) !== day ? workEveningHtml(biz.id, now.getTime()) : null;
   let camera: string | null = null;
   if (withCamera && !cameraSentToday(biz.id, day) && (cameraRetryAt.get(biz.id) ?? 0) <= now.getTime()) {
@@ -89,12 +94,13 @@ async function eveningFor(bot: BotService, biz: BusinessRow, now: Date, withCame
       console.error(`[kechki] kamera hisoboti (${biz.profile.name}):`, (e as Error).message);
     }
   }
-  const parts = [camera, digest, work, check?.html].filter((p): p is string => !!p);
+  const parts = [camera, digest, wrote, work, check?.html].filter((p): p is string => !!p);
   for (const m of joinEvening(parts, check ? NO_NEWS : undefined)) await bot.sendText(biz.ownerChatId!, m.html, m.buttons);
   // Yuborilgach belgilanadi: savol kuniga bir marta (aytadigan narsa bo'lmasa ham — avvalgidek), yig'ma va kamera — faqat yuborilganda
   if (check) askDay(biz, check.taskIds, check.leadIds);
   if (askNow) businesses.update(biz.id, { eveningDate: day });
   if (digest) { autoDigest.clear(biz.id); digestDay.set(biz.id, day); }
+  if (wrote) ownSending.markDigest(biz.id, now);
   if (camera) markCameraSent(biz.id, day);
   if (work) workDay.set(biz.id, day);
   return parts.length > 0;

@@ -22,6 +22,7 @@ import { SupportAccess } from './SupportAccess';
 import { HelpRequest } from './HelpRequest';
 import { ComputerUse } from './ComputerUse';
 import { Permissions } from './Permissions';
+import { OwnSending } from './OwnSending';
 
 type Tone = 'on' | 'off' | 'warn';
 interface Tile { id: string; name: string; icon: LucideIcon; tone: Tone; state: string; href?: string }
@@ -139,7 +140,7 @@ export function SettingsHub({ tab, biz, status, notify, onStatus, onBiz, offerin
       )}
       {active === 'telefon' && <PhoneLineSettings notify={notify} />}
       {active === 'kompyuter' && <div className="max-w-4xl"><ComputerUse notify={notify} onChange={setComputer} /></div>}
-      {active === 'ruxsatlar' && <div className="max-w-4xl"><Permissions biz={biz} notify={notify} /></div>}
+      {active === 'ruxsatlar' && <div className="max-w-4xl"><Permissions biz={biz} notify={notify} /><OwnSending notify={notify} /></div>}
       {active === 'xodimlar' && <div className="max-w-3xl"><StaffLogins notify={notify} /></div>}
       {!status.voice && <p className="text-[12px] text-[#7d838f]">Ovozli xabarlar hozircha o'chiq: ovozni matnga aylantirish kaliti kiritilmagan (ulash ustasi → kalitlar).</p>}
     </div>

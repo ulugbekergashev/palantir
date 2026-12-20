@@ -11,6 +11,7 @@ import type {
   ReplyBooking, ReplyDraft, ReplyStatus, Task, TaskStatus, VisitChange,
 } from '../src/types';
 import type { Call, CallLine, Camera, CameraSession, CameraZone, ZoneKind } from '../src/types';
+import { isFollowKind, type FollowKind } from '../src/lib/outreach';
 import { phoneKey } from '../src/lib/phone';
 import { iso } from '../src/lib/week';
 import { env } from './env';
@@ -98,6 +99,7 @@ export function ensureColumns(table: string, columns: Record<string, string>): v
 ensureColumns('replies', { booking: 'TEXT', booked_at: 'TEXT', question: 'TEXT', visit_change: 'TEXT', changed_at: 'TEXT' });
 ensureColumns('businesses', { interview: 'TEXT', owner_phone: 'TEXT', setup: 'TEXT', outcome: 'TEXT', evening_date: 'TEXT', brief_sent_date: 'TEXT', token_ver: 'INTEGER NOT NULL DEFAULT 0', support_access: 'INTEGER NOT NULL DEFAULT 0', support_ver: 'INTEGER NOT NULL DEFAULT 0', support_until: 'TEXT', crew: 'TEXT', computer_use: 'TEXT' });
 ensureColumns('support_visits', { who: 'TEXT' });
+ensureColumns('outbound', { kind: 'TEXT', decided_by: 'TEXT', decided_at: 'TEXT', note: 'TEXT' });
 ensureColumns('tasks', { call_to: 'TEXT', spoken: 'INTEGER NOT NULL DEFAULT 0', lead_id: 'TEXT' });
 ensureColumns('leads', { channel: "TEXT NOT NULL DEFAULT 'manual'", bot_started: 'INTEGER NOT NULL DEFAULT 0', tg_access_hash: 'TEXT', ig_user_id: 'TEXT', ig_thread: 'TEXT', last_inbound_at: 'TEXT', next_step: 'TEXT', next_at: 'TEXT', phone_key: 'TEXT', patient_id: 'TEXT', phone_proof: 'TEXT', bot_blocked_at: 'TEXT' });
 db.exec(`UPDATE leads SET channel = 'bot', bot_started = 1 WHERE tg_user_id IS NOT NULL AND channel = 'manual' AND ig_user_id IS NULL AND tg_access_hash IS NULL`);
@@ -647,13 +649,14 @@ const toOutbound = (r: Raw): OutboundRow => {
   return {
     id: String(r.id), businessId: String(r.business_id), text: String(r.text), leadIds: ids, reachable,
     status: String(r.status) as OutboundStatus, sentCount: Number(r.sent_count), ownerMessageId: num(r.owner_message_id), createdAt: String(r.created_at),
+    kind: isFollowKind(r.kind) ? r.kind : null, decidedBy: str(r.decided_by) as Outbound['decidedBy'], note: str(r.note),
   };
 };
 
 export const outbound = {
-  create(businessId: string, text: string, leadIds: string[]): OutboundRow {
+  create(businessId: string, text: string, leadIds: string[], v: { kind?: FollowKind | null; note?: string | null } = {}): OutboundRow {
     const id = newId(10);
-    run('INSERT INTO outbound (id, business_id, text, lead_ids, created_at) VALUES (?, ?, ?, ?, ?)', id, businessId, text, JSON.stringify(leadIds), nowIso());
+    run('INSERT INTO outbound (id, business_id, text, lead_ids, kind, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, businessId, text, JSON.stringify(leadIds), v.kind ?? null, v.note ?? null, nowIso());
     return outbound.get(businessId, id)!;
   },
   get: (businessId: string, id: string) => one('SELECT * FROM outbound WHERE business_id = ? AND id = ?', toOutbound, businessId, id),
@@ -661,9 +664,9 @@ export const outbound = {
   /** Shu paytdan beri tayyorlangan xabarlar soni (bosh ekran: «Bugun jamoa nima qildi») */
   countSince: (businessId: string, fromIso: string) =>
     Number((db.prepare('SELECT COUNT(*) n FROM outbound WHERE business_id = ? AND created_at >= ?').get(businessId, fromIso) as Raw).n),
-  /** Faqat qoralama holatidan o'tadi (ikki marta yuborilmasin) — o'zgargan bo'lsa true */
-  finish: (businessId: string, id: string, status: 'sent' | 'cancelled', sentCount = 0) =>
-    Number(run("UPDATE outbound SET status = ?, sent_count = ? WHERE business_id = ? AND id = ? AND status = 'draft'", status, sentCount, businessId, id).changes) > 0,
+  /** Faqat qoralama holatidan o'tadi (ikki marta yuborilmasin) — o'zgargan bo'lsa true. by — kim hal qildi (ishonch hisobi: outreach/store.ts) */
+  finish: (businessId: string, id: string, status: 'sent' | 'cancelled', by: NonNullable<Outbound['decidedBy']>) =>
+    Number(run("UPDATE outbound SET status = ?, sent_count = 0, decided_by = ?, decided_at = ? WHERE business_id = ? AND id = ? AND status = 'draft'", status, by, nowIso(), businessId, id).changes) > 0,
   setSentCount: (businessId: string, id: string, n: number) => run('UPDATE outbound SET sent_count = ? WHERE business_id = ? AND id = ?', n, businessId, id),
   setOwnerMessage: (businessId: string, id: string, messageId: number) => run('UPDATE outbound SET owner_message_id = ? WHERE business_id = ? AND id = ?', messageId, businessId, id),
 };

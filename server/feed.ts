@@ -2,7 +2,8 @@
  * Agentlar lentasi — «kim nima qildi», bosh ekrandagi «Bugungi jurnal». Xodimlarning o'z yozuvlari (agent_events: Direktor, kamera,
  * kontent, topshiriqlar) va AI administratorning bugungi ishi bitta ro'yxatda, yangisi tepada. AI administrator jurnalga yozmaydi —
  * uning ishi o'z jadvallarida turibdi, shu yerda o'qish paytida yig'iladi (yangi yozuv, ikki manba bo'lmasin):
- *   bemorga javob (bir bemorga bir qator — oxirgi javobi), qabulga yozish va qabulni o'zgartirish, telefon suhbati, odamga qoldirgan so'rov.
+ *   bemorga javob (bir bemorga bir qator — oxirgi javobi), tugmasiz o'zi qayta yozgani, qabulga yozish va qabulni o'zgartirish,
+ *   telefon suhbati, odamga qoldirgan so'rov.
  * Avtomatik «xodimga yetkazildi» javob emas — ko'rsatilmaydi.
  */
 import type { AgentEvent, LeadChannel } from '../src/types';
@@ -48,8 +49,16 @@ export function receptionFeed(biz: BusinessRow, sinceIso: string, limit: number)
       FROM inbox i LEFT JOIN leads l ON l.id = i.lead_id
       WHERE i.business_id = ? AND i.direction = 'out' AND i.author IN ('palantir', 'cerebro') AND i.created_at >= ? AND instr(i.text, ?) = 0 -- eski nom
       GROUP BY i.lead_id ORDER BY at DESC LIMIT ?`, x => x, HOLD_MARK, biz.id, sinceIso, HOLD_MARK, limit);
+  // Tugmasiz o'zi yozgani (outreach/): «Javob berdi» emas — mijoz so'ramagan, Palantir o'zi qayta yozgan
+  const wrote = sql.many(`SELECT o.id, o.text, o.sent_count, o.decided_at, o.lead_ids, l.name FROM outbound o LEFT JOIN leads l ON l.id = json_extract(o.lead_ids, '$[0]')
+      WHERE o.business_id = ? AND o.decided_by = 'palantir' AND o.decided_at >= ? ORDER BY o.decided_at DESC LIMIT ?`, x => x, biz.id, sinceIso, limit);
+  for (const x of wrote) {
+    const ok = Number(x.sent_count) > 0;
+    out.push(row(`rw:${String(x.id)}`, String(x.decided_at), `${ok ? "O'zi qayta yozdi" : 'Qayta yozdi, lekin yetmadi'}: ${nameOr(x.name)}`, String(x.text), ok ? 'info' : 'warn'));
+  }
+  const wroteText = new Set(wrote.map(x => `${(json<string[]>(x.lead_ids) ?? [])[0]}|${String(x.text)}`));
   for (const x of answers) {
-    if (bookedLeads.has(String(x.lead_id))) continue;
+    if (bookedLeads.has(String(x.lead_id)) || wroteText.has(`${String(x.lead_id)}|${String(x.text)}`)) continue;
     const n = Number(x.n);
     out.push(row(`ra:${String(x.lead_id)}:${String(x.at)}`, String(x.at), `Javob berdi: ${nameOr(x.name)} · ${CHANNEL[String(x.channel) as LeadChannel] ?? ''}${n > 1 ? ` (${n} ta xabar)` : ''}`, String(x.text ?? '')));
   }

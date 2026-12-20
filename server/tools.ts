@@ -4,8 +4,9 @@
  * qaytadi va u tuzatadi) va faqat shu biznesning ma'lumotiga tegadi.
  *
  * Tashqariga chiqadigan narsa (mijozlarga xabar) bu yerda faqat
- * QORALAMA bo'ladi — egasi tugmani bosgandagina yuboriladi. Bitta istisno: klinikaning
- * o'z CRM'iga qabul yozish (crm/tools.ts) — egasining aniq buyrug'i bilan darhol bajariladi.
+ * QORALAMA bo'ladi — egasi tugmani bosgandagina yuboriladi. Ikki istisno: klinikaning
+ * o'z CRM'iga qabul yozish (crm/tools.ts) — egasining aniq buyrug'i bilan darhol bajariladi; ertalabki
+ * tayyorgarlikda egasi ruxsat bergan turdagi xabar (outreach/send.ts) — shartlarni kod tekshiradi.
  */
 import type Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
@@ -22,7 +23,7 @@ import { filterOptions } from './brain/index';
 import { LIMITS as BRAIN_LIMITS, PAGE_CHARS, sameQuestion } from './brain/logic';
 import { knownText } from './brain/known';
 import { facts as notes, mirrorDocument, refresh as refreshVault, vault as knowledge } from './brain/vault';
-import { businesses, inbox, leads, newId, outbound, replies, tasks } from './db';
+import { businesses, inbox, leads, newId, outbound, replies, tasks, type BusinessRow, type LeadRow } from './db';
 import { optOuts } from './serviceStore';
 import { documents } from './docs/store';
 import { callsEnabled } from './calls';
@@ -46,6 +47,10 @@ import { SMM_DEFS } from './smm/tools';
 import { ADS_DEFS } from './ads/tools';
 import { NUMBER_DEFS } from './numbersTools';
 import { OUTCALL_DEFS } from './voice/outcallTools';
+import { draftOrSend } from './outreach/send';
+import { OWN_DEFS } from './outreach/tools';
+import { followKind } from './outreach/logic';
+import { industryOf } from '../src/data/industries';
 import { RULE_DEFS } from './orders/tools';
 import { ToolError, assertOwnNumbers, assertOwnWords, def, markStrangers, type ToolCtx, type ToolDef } from './toolkit';
 import { TEAM_NAME, crewHas, crewLicensed, type CrewMember } from '../src/lib/crew';
@@ -73,6 +78,10 @@ const leadView = (l: ReturnType<typeof leads.list>[number]) => ({
 });
 const NEXT_STEP = opt(200).describe(`The next action with this customer, short: "taklif yuborish", "qo'ng'iroq qilib natijani so'rash"`);
 const NEXT_AT = localTime.nullable().optional().describe('When to do the next step, local time YYYY-MM-DDTHH:MM (always with a time; if the owner gave only a date, use 09:00)');
+
+/** Suhbatda so'ralgan xabar turi (ishonch hisobi uchun): mijozning qadami va yozishmasidan, kodda */
+const kindOf = (biz: BusinessRow, l: LeadRow) =>
+  followKind({ nextAt: l.nextAt, lastAt: inbox.last(biz.id, l.id)?.createdAt ?? null }, new Date(), industryOf(biz.profile.industry, crmConnected(biz.id)).followDays);
 
 /** Reklama filtri (mijozlarga javobdagi bilan bir xil sozlama): topilsa — Claude qayta yozadi */
 function complianceErrors(ctx: ToolCtx, texts: string[]): string[] {
@@ -215,12 +224,12 @@ const DEFS = {
   }),
 
   draft_followup: def({
-    description: 'Prepare a message to one or more customers. Nothing is sent yet: the owner sees the text with a "Send" button and decides. Each customer gets it where they talk to the business (bot, the owner\'s Telegram, Instagram). Only customers with reachable: true can receive it; for the others the result lists phones so the owner can call. Instagram allows answering only within 24 hours of the customer\'s last message. Write the text exactly as the customer will read it, in the customer\'s language, polite and short.',
+    description: 'Prepare a message to one or more customers. Nothing is sent yet: the owner sees the text with a "Send" button and decides (only during the morning preparation a message may go out at once — the result says "sent"). Each customer gets it where they talk to the business (bot, the owner\'s Telegram, Instagram). Only customers with reachable: true can receive it; for the others the result lists phones so the owner can call. Instagram allows answering only within 24 hours of the customer\'s last message. Write the text exactly as the customer will read it, in the customer\'s language, polite and short.',
     input: z.object({
       lead_ids: z.array(short(20)).min(1).max(200),
       text: short(1500),
     }),
-    run: (i, ctx) => {
+    run: async (i, ctx) => {
       const ids = [...new Set(i.lead_ids)];
       const found = ids.map(id => leads.get(ctx.biz.id, id));
       const missing = ids.filter((_, k) => !found[k]);
@@ -232,7 +241,13 @@ const DEFS = {
       const declined = all.filter(l => optOuts.has(ctx.biz.id, l.id));
       const list = all.filter(l => !declined.includes(l));
       if (!list.length) throw new ToolError("Bu mijozlarning hammasi «boshqa yozmang» degan — ularga xabar yuborilmaydi");
-      const o = outbound.create(ctx.biz.id, i.text, list.map(l => l.id));
+      // Ertalabki tayyorgarlikda kod tanlagan bitta mijozga: egasi shu turga ruxsat bergan bo'lsa — tugmasiz ketadi (outreach/send.ts)
+      const own = all.length === 1 ? ctx.ownOutreach?.get(list[0].id) : undefined;
+      const made = own ? await draftOrSend(ctx.biz, list[0], i.text, own, [...ctx.ownOutreach!.keys()]) : null;
+      if (made?.own) {
+        return { status: made.row.sentCount ? 'sent — the owner allowed this kind of message, no button needed' : 'not delivered — tell the owner to contact this customer', call_instead: made.row.sentCount ? [] : [{ name: list[0].name, phone: list[0].phone }] };
+      }
+      const o = made?.row ?? outbound.create(ctx.biz.id, i.text, list.map(l => l.id), { kind: all.length === 1 ? kindOf(ctx.biz, list[0]) : null });
       ctx.artifacts.push({ type: 'outbound', outbound: o });
       return {
         draft_id: o.id,
@@ -420,7 +435,7 @@ It takes a minute or two. Afterwards tell the owner in one or two sentences what
 
 /** Mijozga yoziladigan xabar — Qabulxonaning ishi: kim so'rasa ham (Yordamchi, ertalabki reja), uning ovozi va qoidalari bilan */
 const { draft_followup, ...BASE_DEFS } = DEFS;
-const QABULXONA_DEFS = { draft_followup, ...OUTCALL_DEFS };
+const QABULXONA_DEFS = { draft_followup, ...OWN_DEFS, ...OUTCALL_DEFS };
 
 const schemaOf = (s: z.ZodType) => {
   const { $schema: _, ...rest } = z.toJSONSchema(s) as Record<string, unknown>;
@@ -476,7 +491,7 @@ export interface ToolOutcome { content: string; isError: boolean; paused?: boole
 const JOURNAL: Record<string, string> = {
   content_drafts: 'Kanal posti tayyorlandi', draft_post: 'Instagram posti tayyorlanyapti (rasm chizilyapti)', content_plan: 'Kontent-reja tuzildi',
   content_video: 'Video ssenariysi va ovozi tayyorlandi', content_brand_book: 'Brend-buk yozildi', ads_plan: 'Reklama rejasi tuzildi', ads_pause: "Reklama to'xtatildi",
-  draft_followup: 'Mijozga xabar tayyorlandi (yuborishni egasi bosadi)',
+  draft_followup: 'Mijozga xabar tayyorlandi',
   plan_phone_call: "Qo'ng'iroq rejasi tuzildi (qo'ng'iroqni egasi bosadi)",
 };
 function journal(name: string, input: unknown, ctx: ToolCtx): void {
@@ -494,7 +509,7 @@ function journal(name: string, input: unknown, ctx: ToolCtx): void {
  * (bo'sh vaqtlar, raqamlar, egasining qoidalari). Qolgan hammasi — mijoz ismi, izohi, yozishmasi, CRM'dagi bemor, kamera, internet, kompyuterdagi sahifa —
  * begona matn: chaqirilgach shu javobda bilimga yozish yopiladi (toolkit.ts: assertOwnWords). Yangi asbob — standart bo'yicha begona
  */
-const OWN_DATA_TOOLS = new Set(['create_task', 'remember', 'forget', 'save_prices', 'read_page', 'write_page', 'create_document', 'draft_followup', 'free_slots', 'business_numbers', 'rules_overview', 'propose_rule', 'confirm_rule', 'switch_rule', 'computer_stop', 'code_task', 'code_stop', 'code_build']);
+const OWN_DATA_TOOLS = new Set(['create_task', 'remember', 'forget', 'save_prices', 'read_page', 'write_page', 'create_document', 'draft_followup', 'own_messages', 'free_slots', 'business_numbers', 'rules_overview', 'propose_rule', 'confirm_rule', 'switch_rule', 'computer_stop', 'code_task', 'code_stop', 'code_build']);
 
 /**
  * Katta asbob (video, brend-buk, hujjat) limit tufayli bajarilmadi: faqat shu asbob o'sha kirish bilan navbatga qo'yiladi — limit
@@ -514,7 +529,7 @@ function deferTool(name: string, input: unknown, ctx: ToolCtx, e: PausedError): 
 export async function runTool(name: string, input: unknown, ctx: ToolCtx): Promise<ToolOutcome> {
   // Klinika asboblari faqat DentaCRM ulangan biznesda ishlaydi (ro'yxatda bo'lmasa ham chaqirilishi mumkin)
   if (isCrmTool(name) && !crmConnected(ctx.biz.id)) return { content: "DentaCRM ulanmagan — egasi panel → Ulanishlar'da ulashi kerak", isError: true };
-  const all: Record<string, ToolDef<z.ZodType>> = { ...DEFS, ...RULE_DEFS, ...OUTCALL_DEFS, ...NUMBER_DEFS, ...REQUEST_DEFS, ...WORK_DEFS, ...HR_DEFS, ...TRAIN_DEFS, ...CAMERA_DEFS, ...KONTENT_DEFS, ...BRAND_DEFS, ...ADS_DEFS, ...COMPUTER_DEFS, ...(devEnabled() ? DEV_DEFS : {}), ...MARKETING_DEFS, ...CRM_DEFS };
+  const all: Record<string, ToolDef<z.ZodType>> = { ...DEFS, ...RULE_DEFS, ...OWN_DEFS, ...OUTCALL_DEFS, ...NUMBER_DEFS, ...REQUEST_DEFS, ...WORK_DEFS, ...HR_DEFS, ...TRAIN_DEFS, ...CAMERA_DEFS, ...KONTENT_DEFS, ...BRAND_DEFS, ...ADS_DEFS, ...COMPUTER_DEFS, ...(devEnabled() ? DEV_DEFS : {}), ...MARKETING_DEFS, ...CRM_DEFS };
   const d = Object.hasOwn(all, name) ? all[name] : undefined;
   if (!d) return { content: `Noma'lum asbob: ${name}`, isError: true };
   // Mutaxassis jamoada emas — uning ishi qilinmaydi (ro'yxatda bo'lmasa ham chaqirilishi mumkin: eski suhbat, obuna)

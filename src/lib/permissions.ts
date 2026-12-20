@@ -41,7 +41,7 @@ export const PERM_ACTIONS: readonly PermAction[] = [
   { id: 'money_drafts', member: 'yordamchi', title: "To'lov va xarajat yozuvi (DentaCRM)", hint: 'Qoralama — yozishni siz tugma bilan tasdiqlaysiz', tools: ['record_payment', 'record_expense', 'pay_doctor'], levels: DRAFT_ONLY },
   { id: 'computer', member: 'yordamchi', title: 'Brauzerda ish bajarish', hint: "Saytda yuborish, saqlash va o'chirishdan oldin baribir so'raydi", tools: ['computer_task', 'play_media'], levels: ALL },
   { id: 'code', member: 'yordamchi', title: 'Dastur kodi bilan ishlash', tools: ['code_task', 'code_build'], levels: ALL },
-  { id: 'followup', member: 'qabulxona', title: 'Mijozga xabar tayyorlash', hint: 'Yuborishni siz bosasiz', tools: ['draft_followup'], levels: DRAFT_ONLY },
+  { id: 'followup', member: 'qabulxona', title: 'Mijozga xabar tayyorlash', hint: "Yuborishni siz bosasiz; pastdagi «O'zi yozadigan xabarlar» — istisno", tools: ['draft_followup'], levels: DRAFT_ONLY },
   { id: 'outcall', member: 'qabulxona', title: "AI qo'ng'iroq rejasi", hint: "Qo'ng'iroqni siz bosasiz — AI shahar raqamidan qiladi", tools: ['plan_phone_call'], levels: DRAFT_ONLY },
   { id: 'booking', member: 'yordamchi', title: "Siz aytgan qabulni DentaCRM'ga yozish", hint: "Bemor yozishmada o'zi yozilishi — «Mijozlarga javob» rejimi bo'yicha", tools: ['book_appointment'], levels: ALL },
   { id: 'camera', member: 'kuzatuvchi', title: 'Kameraga qarash', tools: ['look_camera', 'camera_day', 'clinic_cameras'], levels: DRAFT_ONLY },

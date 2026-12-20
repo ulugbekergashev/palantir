@@ -74,7 +74,7 @@ ok("klinika: CRM qatorlari qadamlardan oldin", clinicPlan.html.indexOf('12 ta qa
 ok("dushanba: hafta bo'sh bo'lsa — yakun bloki yo'q (va faqat shu bilan reja yuborilmaydi)", planText({ ...base, week: { leadsAdded: 0, tasksDone: 0, crmLine: null } }) === null);
 const wrote = iso(12);
 const prepPlan = planText({ ...base, autoPrep: true, leads: [lead('w', 'Yozgan', { updatedAt: iso(9), lastInboundAt: wrote }), lead('n', 'Yozmagan', { updatedAt: iso(9) })] })!;
-ok("AI o'zi faqat bizga yozgan mijozga xabar tayyorlaydi; yozmaganiga — egasi tugma bilan", prepPlan.prep.join() === 'w' && prepPlan.buttons.length === 1 && prepPlan.buttons[0][0].data === 'fu|n');
+ok("AI o'zi faqat bizga yozgan mijozga xabar tayyorlaydi; yozmaganiga — egasi tugma bilan", prepPlan.prep.map(x => `${x.id}:${x.kind}`).join() === 'w:silent' && prepPlan.buttons.length === 1 && prepPlan.buttons[0][0].data === 'fu|n');
 const noWriter = planText({ ...base, autoPrep: true, writer: false, leads: [lead('w', 'Yozgan', { updatedAt: iso(9), lastInboundAt: wrote }), lead('n', 'Yozmagan', { updatedAt: iso(9) })] })!;
 ok("Qabulxona jamoada yo'q — xabar tayyorlanmaydi, «✍️» tugmasi ham yo'q; kim yozishi aytiladi", !noWriter.prep.length && !noWriter.buttons.some(r => r.some(x => x.data.startsWith('fu|')))
   && noWriter.html.includes("AI administratorning ishi") && noWriter.html.includes('Unutilgan'), noWriter.html.slice(-300));
@@ -98,7 +98,7 @@ const server = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', '--
   env: {
     ...process.env, DOTENV: '0', ASTERISK_WSL: '0', PORT: String(PORT), LISTEN_HOST: '127.0.0.1', DATA_DIR: dataDir, BOT_TOKEN: '123:TEST', TELEGRAM_API_ROOT: `http://127.0.0.1:${tgPort}`,
     ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${aiPort}`, ADMIN_PASSWORD: 'admin-pass-1', SESSION_SECRET: 'work-secret', TICK_MS: '500',
-    MORNING_HOUR: String(new Date().getHours()), EVENING_HOUR: String(new Date().getHours()), WEB_SEARCH: '0', DIRECTOR_RUN_GAP_MS: '0', BACKUP_KEEP: '0', GEMINI_API_KEY: '', GROQ_API_KEY: '', VOICELAB_API_KEY: '', SPEECHLAB_API_KEY: '',
+    MORNING_HOUR: String(new Date().getHours()), EVENING_HOUR: String(new Date().getHours()), REQUEST_HOURS: '0-24', WEB_SEARCH: '0', DIRECTOR_RUN_GAP_MS: '0', BACKUP_KEEP: '0', GEMINI_API_KEY: '', GROQ_API_KEY: '', VOICELAB_API_KEY: '', SPEECHLAB_API_KEY: '',
     TG_API_ID: '', TG_API_HASH: '', TG_CALL_PYTHON: '', TG_CALL_SCRIPT: '',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -147,6 +147,13 @@ try {
   msg.run('jim-0', silentBiz, silent.id, 'in', 'customer', 'narxi qancha?', daysAgo(30));
   for (const n of [1, 2, 3]) msg.run(`jim-${n}`, silentBiz, silent.id, 'out', 'owner', `qalaysiz? (${n})`, daysAgo(30 - n));
   db.prepare('UPDATE leads SET updated_at = ?, last_inbound_at = ? WHERE id = ?').run(daysAgo(5), daysAgo(30), silent.id);
+  // Bosqichli ishonch (server/outreach/): «Dilnoza» botga yozgan, 5 kundan beri jim; egasi shu turni Palantir'ning o'ziga topshirgan
+  const OWN_LEAD = 'ozidilnoza', OWN_CHAT = 7_700_001;
+  const own = (await api('/api/leads', { token, body: { name: 'Dilnoza' } })).json.lead;
+  db.prepare("UPDATE leads SET id = ?, channel = 'bot', tg_user_id = ?, bot_started = 1, stage = 'contacted', updated_at = ?, last_inbound_at = ? WHERE id = ?").run(OWN_LEAD, String(OWN_CHAT), daysAgo(5), daysAgo(6), own.id);
+  msg.run('ozi-in', silentBiz, OWN_LEAD, 'in', 'customer', 'Salom', daysAgo(28));
+  msg.run('ozi-out', silentBiz, OWN_LEAD, 'out', 'owner', 'Assalomu alaykum', daysAgo(27));
+  db.prepare("INSERT INTO own_sending (business_id, kind, is_on, earned, since) VALUES (?, 'silent', 1, 1, ?)").run(silentBiz, daysAgo(1));
   db.close();
 
   console.log('\n# Ertalabki reja Telegram\'da — yordamchi xabarlarni o\'zi tayyorlaydi');
@@ -158,11 +165,14 @@ try {
   say(OWNER, `/start ${link.split('start=')[1]}`);
   const morning = await waitFor('reja', () => toOwner(mark, 'Xayrli tong'));
   const mText = String(morning?.params.text ?? '');
-  ok('reja keldi: bugungi qadam, unutilgan mijoz, vazifa', mText.includes('Tabassum klinikasi — taklif yuborish') && mText.includes('Unutilgan mijozlar (1)') && mText.includes('Eski mijoz') && mText.includes('Tabassum bilan uchrashuv'), mText.slice(0, 300));
+  ok('reja keldi: bugungi qadam, unutilgan mijoz, vazifa', mText.includes('Tabassum klinikasi — taklif yuborish') && mText.includes('Unutilgan mijozlar (2)') && mText.includes('Eski mijoz') && mText.includes('Tabassum bilan uchrashuv'), mText.slice(0, 300));
   ok("AI bor — «✍️» tugma o'rniga «AI administrator 2 ta mijozga xabar tayyorlayapti» (mijozga yozish — uniki, B10)", mText.includes('AI administrator 2 ta mijozga xabar tayyorlayapti') && !buttons(morning).some(x => x.callback_data?.startsWith('fu|')), mText.slice(-200));
   const prepReq = await waitFor('tayyorgarlik', () => ai.requests.slice(aiBefore).find(r => JSON.stringify(r.messages).includes('Morning preparation')));
   const prepText = JSON.stringify(prepReq?.messages ?? '');
   ok("yordamchiga ertalabki topshiriq: faqat id'lar (ismlar emas), ikkala mijoz", !!prepReq && prepText.includes(a.id) && prepText.includes(b.id) && !prepText.includes('Eski mijoz'));
+  const wroteItself = await waitFor("o'zi yozgani", () => sent.slice(mark).find(s => s.method === 'sendMessage' && Number(s.params.chat_id) === OWN_CHAT));
+  ok("egasi topshirgan tur: rejada «o'zi yozyapti», xabar mijozga tugmasiz yetdi, egasiga karta kelmadi", mText.includes("AI administrator 1 ta mijozga o'zi yozyapti") && String(wroteItself?.params.text).includes('Dilnoza')
+    && !toOwner(mark, 'Mijozlarga xabar'), mText.slice(-500));
   const silentNow = (await api('/api/leads', { token })).json.leads.find((l: { id: string }) => l.id === silent.id);
   ok("uch marta javob bermagan mijoz: «Yo'qotildi», unutilganlarda yo'q, xabar tayyorlanmaydi, rejada aytildi (G3)", silentNow?.stage === 'lost' && !mText.includes('Jim mijoz')
     && !prepText.includes(silent.id) && mText.includes("3 marta yozganimizga javob bermadi"), `${silentNow?.stage} | ${mText.slice(0, 400)}`);
@@ -172,11 +182,16 @@ try {
   ok("kechki savol: bugungi vazifa va mijoz qadami, «aytadigan narsa yo'q» tugmasi", !!evening && String(evening.params.text).includes('Tabassum bilan uchrashuv') && String(evening.params.text).includes('taklif yuborish') && buttons(evening).some(x => x.callback_data === 'od|day'));
   // B7: «o'zi javob bersin»da javob berilgan suhbatlar — kechqurun bitta yig'ma (har javobga alohida xabar emas)
   const digestDb = new DatabaseSync(join(dataDir, 'palantir.db'));
+  digestDb.exec('PRAGMA busy_timeout = 5000');
   const bizRow = digestDb.prepare('SELECT business_id FROM leads WHERE id = ?').get(a.id) as { business_id: string };
   for (const id of [a.id, a.id, b.id]) digestDb.prepare('INSERT INTO auto_digest (business_id, lead_id, at) VALUES (?, ?, ?)').run(bizRow.business_id, id, new Date().toISOString());
   digestDb.close();
   const digest = await waitFor("kechki yig'ma", () => toOwner(mark, "Bugun Palantir o'zi"));
   ok("B7: kechki yig'ma — «Bugun Palantir o'zi 2 ta mijozga javob berdi (3 ta xabar)», bir marta", !!digest && String(digest.params.text).includes("2 ta mijozga javob berdi") && String(digest.params.text).includes('3 ta xabar'), String(digest?.params.text ?? '').slice(0, 200));
+  const wroteReport = await waitFor("o'zi yozganlari hisoboti", () => toOwner(mark, "Tugmangizsiz o'zim yozdim"));
+  ok("kechki hisobot: tugmasiz yozilgan mijoz va matn", String(wroteReport?.params.text).includes("o'zim yozdim: 1 ta") && String(wroteReport?.params.text).includes('Dilnoza'), String(wroteReport?.params.text));
+  const day = (await api('/api/team/day', { token })).json;
+  ok("bosh ekran: «egasisiz yopilgan ishlar» foizi va jurnalda «O'zi qayta yozdi»", day.share?.own === 1 && typeof day.share.percent === 'number' && JSON.stringify(day.timeline).includes("O'zi qayta yozdi: Dilnoza"), JSON.stringify(day.share));
   await sleep(1500);
   const was0 = ai.requests.length;
   say(OWNER, 'Tabassumga taklifni yubordim, juma kuni javob beradi');
@@ -192,6 +207,28 @@ try {
   await sleep(500);
   const chat = JSON.stringify((await api('/api/chat', { token })).json.entries);
   ok("jurnalda — egasiga tushunarli yozuv (ichki buyruq ham, mijozning ismi ham yo'q)", chat.includes('✍️ Unutilgan mijozga qayta yozish matnini tayyorla') && chat.includes('☀️ Bugungi xabarlarni tayyorla') && !chat.includes('Customer id') && !chat.includes('Morning preparation'));
+
+  console.log("\n# Ishonch: 10 ta tasdiq → «endi o'zim yozaymi?» → egasining tugmasi");
+  const tdb = new DatabaseSync(join(dataDir, 'palantir.db'));
+  tdb.exec('PRAGMA busy_timeout = 5000');
+  const add = tdb.prepare("INSERT INTO outbound (id, business_id, text, lead_ids, status, sent_count, kind, decided_by, decided_at, created_at) VALUES (?, ?, 'Salom, qalaysiz?', ?, ?, ?, 'step', ?, ?, ?)");
+  for (let i = 0; i < 9; i++) add.run(`tasdiq${i}`, silentBiz, `["${OWN_LEAD}"]`, 'sent', 1, 'owner', daysAgo(2), daysAgo(2));
+  add.run('tasdiq9', silentBiz, `["${OWN_LEAD}"]`, 'draft', 0, null, null, daysAgo(0));
+  tdb.close();
+  mark = sent.length;
+  ok("9 ta tasdiq — hali yoqib bo'lmaydi (409)", (await api('/api/own-sending', { method: 'PUT', token, body: { kind: 'step', on: true } })).status === 409);
+  await api('/api/followups/tasdiq9/send', { token, body: {} });
+  const offered = await waitFor('taklif', () => toOwner(mark, "endi o'zim yozaymi"));
+  const yes = buttons(offered).find(x => x.callback_data === 'ow|on:step');
+  ok('10-tasdiqdan keyin taklif keldi', !!yes);
+  press(OWNER, yes!.callback_data!, offered!.id!);
+  // waitFor async funksiyani kutmaydi — tugma ishlab bo'lguncha o'zimiz so'rab turamiz
+  type OwnView = { perDay: number; rows: { kind: string; on: boolean }[] };
+  let ownView: OwnView | undefined;
+  for (let i = 0; i < 100 && !ownView?.rows.some(r => r.kind === 'step' && r.on); i++) { await sleep(100); ownView = (await api('/api/own-sending', { token })).json as OwnView; }
+  ok("«Ha» — tur yoqildi; paneldan chegara o'zgaradi, noto'g'risi — 409", !!ownView?.rows.some(r => r.kind === 'step' && r.on) && ownView.perDay === 5 && (await api('/api/own-sending', { method: 'PUT', token, body: { perDay: 3 } })).json.perDay === 3
+    && (await api('/api/own-sending', { method: 'PUT', token, body: { perDay: 500 } })).status === 409);
+  ok("paneldan to'xtatildi", (await api('/api/own-sending', { method: 'PUT', token, body: { kind: 'step', on: false } })).json.rows.every((r: { kind: string; on: boolean }) => r.kind !== 'step' || !r.on));
 
   console.log('\n# Uchrashuv bajarildi → natija → mijoz yangilanadi');
   const reminder = await waitFor('eslatma', () => sent.find(s => s.method === 'sendMessage' && String(s.params.text ?? '').startsWith('⏰') && String(s.params.text).includes('uchrashuv')));
@@ -352,6 +389,9 @@ try {
   }
 
   ok("serverda kutilmagan xato yo'q", !/\[http\]|TypeError|ReferenceError/.test(log), log.split('\n').filter(l => /\[http\]|Error/.test(l)).slice(0, 3).join(' | '));
+} catch (e) {
+  // Asl xato papkani tozalash xatosi (ochiq qolgan baza — EPERM) ortida yo'qolmasin
+  ok('sinov oxirigacha yetdi', false, (e as Error).stack);
 } finally {
   await stopProcess(server);
   tgServer.close();

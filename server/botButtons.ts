@@ -18,6 +18,7 @@ import { patientName } from './crm/logic';
 import { businesses, inbox, leads, outbound, tasks, type BusinessRow } from './db';
 import { approveReply, DEFAULT_REPLY, dismissReply, notifyOwner } from './inbox/core';
 import { OFFER_CODE } from './inbox/autonomy';
+import { OWN_CODE, ownButton } from './outreach/offer';
 import { APPROVE_CODE, REJECT_CODE, approvalKeyboard, decideApproval } from './permissions';
 import { RULE_NO, RULE_YES, decideRule, ruleHtml, ruleKeyboard } from './orders/drafts';
 import { cancelPost, posts, publishPost } from './marketing/posts';
@@ -481,6 +482,13 @@ export function registerButtons(bot: Telegraf, d: ButtonDeps): void {
       }
       if (msg) await ctx.editMessageReplyMarkup(undefined).catch(() => {});
       return toast(ctx, id === 'on' ? "✅ Endi AI administrator mijozlarga o'zi javob beradi" : 'Mayli — javoblarni siz tasdiqlaysiz', { show_alert: id === 'on' });
+    }
+
+    // Bosqichli ishonch (outreach/): egasi shu turdagi xabarni Palantir'ning o'ziga topshiradi yoki hozircha qoldiradi — faqat egasi
+    if (code === OWN_CODE && ownerBiz) {
+      const done = ownButton(ownerBiz.id, id);
+      if (msg) await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+      return toast(ctx, cut(done.text, 190), { show_alert: true });
     }
 
     if (code === 'ra' || code === 'rx') {

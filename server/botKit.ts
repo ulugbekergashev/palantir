@@ -57,6 +57,7 @@ export function followupText(o: Outbound, biz: BusinessRow): string {
     lines.push('', `📞 Qo'ng'iroq qilish kerak (${offline.length}):`, ...offline.slice(0, 15).map(l => `• ${esc(personName(l))}${l.phone ? ` — ${esc(l.phone)}` : ''}`));
     if (offline.length > 15) lines.push(`… yana ${offline.length - 15} ta`);
   }
+  if (o.status === 'draft' && o.note) lines.push('', `ℹ️ O'zim yubormadim: ${esc(o.note)}.`);
   if (o.status === 'sent') lines.push('', `✅ Yuborildi: ${o.sentCount} ta`);
   if (o.status === 'cancelled') lines.push('', '✖️ Bekor qilindi');
   return lines.join('\n');

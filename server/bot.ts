@@ -22,7 +22,7 @@ import { containsSecret } from '../src/lib/secrets';
 import { takeOutcome } from './outcome';
 import { fileKeyboard } from './brain/learn';
 import { businesses, cameras, chatLog, leads, outbound, relays, replies, tasks, type BusinessRow, type LeadRow } from './db';
-import { leadAcks, optOuts } from './serviceStore';
+import { leadAcks } from './serviceStore';
 import { moneyEntries } from './crm/moneyStore';
 import { FileError, MAX_FILE_BYTES, intakeText, takeFile } from './intake/index';
 import { docFileName, markdownToDocx } from './docx';
@@ -43,6 +43,9 @@ import { linkStaff, listOpen, requestReply, staffText, teamOutlet } from './requ
 import { MAX_LOOK_CAMERAS, lookAt, lookRequest, shotCaption } from './camera/ask';
 import { ruleDrafts, ruleHtml, ruleKeyboard } from './orders/drafts';
 import { events } from './orders/store';
+import { cancelOutbound, sendOutbound } from './outreach/send';
+import { ownOffer } from './outreach/offer';
+import type { FollowKind } from '../src/lib/outreach';
 import { remoteUrl } from './remote';
 import { ComputerError, computerModeOf, modeEnabled, openLoginWindow, runningJob, stopJob } from './computer/jobs';
 import { stopBuild } from './dev/build';
@@ -50,7 +53,7 @@ import { stopCodeJob } from './dev/jobs';
 import { devEnabled } from './dev/projects';
 import { BUSINESS_UPDATES, onBusinessConnection, onBusinessMessage, startTelegramBusiness, type BusinessConnection, type BusinessMessage } from './inbox/telegramBusiness';
 import { isBig, sendBigFile } from './inbox/bigFile';
-import { HOLD_EVERY_MS, clearBotOutlets, onIncoming, ownerWrites, registerSender, replySettings, sendToLead, setOwnerOutlet } from './inbox/core';
+import { HOLD_EVERY_MS, clearBotOutlets, notifyOwner, onIncoming, ownerWrites, registerSender, replySettings, setOwnerOutlet } from './inbox/core';
 import { mediaLabel } from './inbox/media';
 import { registerButtons } from './botButtons';
 import { ContentError, setChannelOutlet } from './content/factory';
@@ -65,8 +68,8 @@ export interface BotService {
   start(): Promise<void>;
   stop(): void;
   /** Mijozlarga xabarni yuboradi (egasi tasdiqlagach) */
-  sendFollowup(biz: BusinessRow, outboundId: string): Promise<{ sent: number; failed: number }>;
-  cancelFollowup(biz: BusinessRow, outboundId: string): Promise<void>;
+  sendFollowup(biz: BusinessRow, outboundId: string, by?: 'owner' | 'staff'): Promise<{ sent: number; failed: number }>;
+  cancelFollowup(biz: BusinessRow, outboundId: string, by?: 'owner' | 'staff'): Promise<void>;
   remindTask(biz: BusinessRow, task: Task): Promise<void>;
   /** buttons — xabar ostidagi tugmalar (kunlik reja: «xabar tayyorla», «ro'yxat») */
   sendText(chatId: string, html: string, buttons?: { text: string; data: string }[][]): Promise<void>;
@@ -81,7 +84,7 @@ export interface BotService {
   /** Birinchi kun suhbatini egasining Telegram'ida boshlaydi (ulash ustasi «Egasidan so'rash»): bo'shliqlar, keyin tayyor savollar */
   startInterview(biz: BusinessRow): Promise<void>;
   /** Ertalabki tayyorgarlik: yordamchi topshiriqni bajaradi (mijozlarga xabar qoralamalari), natijasi egasiga keladi. display — jurnalda */
-  prepareDay(biz: BusinessRow, prompt: string, display: string): Promise<void>;
+  prepareDay(biz: BusinessRow, prompt: string, display: string, own?: ReadonlyMap<string, FollowKind>): Promise<void>;
   /** Telegram menyusidagi buyruqlar qayta yoziladi (egasi «Kompyuterda ishlash»ni yoqdi yoki o'chirdi — /brauzer, /toxta) */
   syncCommands(): Promise<void>;
 }
@@ -798,35 +801,18 @@ export function createBot(): BotService {
       .catch(ignoreUnchanged).catch(e => console.error('[bot] xabar:', (e as Error).message));
   }
 
-  async function sendFollowup(biz: BusinessRow, id: string): Promise<{ sent: number; failed: number }> {
-    const o = outbound.get(biz.id, id);
-    if (!o) throw new Error('Xabar topilmadi');
-    // Avval holat o'zgaradi — ikki marta bosilsa ham bir marta ketadi
-    if (!outbound.finish(biz.id, id, 'sent', 0)) throw new Error(o.status === 'sent' ? 'Allaqachon yuborilgan' : 'Bekor qilingan');
-    let sent = 0;
-    let failed = 0;
-    for (const lid of o.leadIds) {
-      const l = leads.get(biz.id, lid);
-      // «Boshqa yozmang» degan mijoz — tayyorlangandan keyin aytgan bo'lsa ham yuborilmaydi (E10)
-      if (!l?.reachable || optOuts.has(biz.id, l.id)) continue;
-      try {
-        await sendToLead(biz, l, o.text, 'palantir');
-        sent++;
-      } catch (e) {
-        failed++;
-        console.warn('[bot] mijozga yetmadi:', l.id, (e as Error).message);
-      }
-      await new Promise(r => setTimeout(r, 40));
-    }
-    outbound.setSentCount(biz.id, id, sent);
+  /** by — kim bosdi: ishonch hisobiga faqat egasining tasdig'i kiradi; yetarli bo'lsa — «endi o'zim yozaymi?» (outreach/offer.ts) */
+  async function sendFollowup(biz: BusinessRow, id: string, by: 'owner' | 'staff' = 'owner'): Promise<{ sent: number; failed: number }> {
+    const r = await sendOutbound(biz, id, by);
     await refreshFollowup(biz.id, id);
-    return { sent, failed };
+    const kind = by === 'owner' ? outbound.get(biz.id, id)?.kind : null;
+    const offer = kind ? ownOffer(biz.id, kind) : null;
+    if (offer) await notifyOwner(biz, offer.html, offer.keyboard).catch(e => console.error("[bot] o'zi yozish taklifi:", (e as Error).message));
+    return r;
   }
 
-  async function cancelFollowup(biz: BusinessRow, id: string): Promise<void> {
-    const o = outbound.get(biz.id, id);
-    if (!o) throw new Error('Xabar topilmadi');
-    if (!outbound.finish(biz.id, id, 'cancelled')) throw new Error(o.status === 'sent' ? 'Allaqachon yuborilgan' : 'Bekor qilingan');
+  async function cancelFollowup(biz: BusinessRow, id: string, by: 'owner' | 'staff' = 'owner'): Promise<void> {
+    cancelOutbound(biz, id, by);
     await refreshFollowup(biz.id, id);
   }
 
@@ -976,10 +962,10 @@ export function createBot(): BotService {
       await sendHtml(chat, `📞 ${tgHtml(text)}`);
       for (const a of artifacts) await sendArtifact(biz, chat, a);
     },
-    async prepareDay(biz, prompt, display) {
+    async prepareDay(biz, prompt, display, own) {
       if (!biz.ownerChatId) return;
       // Palantir o'zi yozgan so'rov: limit tufayli navbatga qo'yilmaydi (eskirgan «bugungi» tayyorgarlik keyingi kun chiqmasin)
-      const reply = await ask(biz.id, 'telegram', prompt, { display, noDefer: true });
+      const reply = await ask(biz.id, 'telegram', prompt, { display, noDefer: true, ownOutreach: own });
       await deliver(biz, biz.ownerChatId, reply);
     },
     async startInterview(biz) {

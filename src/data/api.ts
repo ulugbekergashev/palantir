@@ -1,5 +1,6 @@
 import type { CrewMember } from '../lib/crew';
 import type { PermLevel } from '../lib/permissions';
+import type { FollowKind, OwnSendingView, OwnShare } from '../lib/outreach';
 import type { BrainView, Call, Camera, CameraAccuracy, CameraSummary, CameraTiming, CameraZone, ClinicDay, ClinicMoney, ZoneNow } from '../types';
 import type { PriceLine } from '../lib/prices';
 import type { AnketaData } from '../lib/anketa';
@@ -61,6 +62,8 @@ export interface TeamDay {
   date: string;
   members: { member: OrderMember; summary: string; facts: { label: string; value: number }[] }[];
   timeline: AgentEvent[];
+  /** «Egasisiz yopilgan ishlar» (server/outreach/share.ts); yangilanishdan oldingi serverda yo'q */
+  share?: OwnShare | null;
 }
 /** Qo'lda kiritilgan shahar raqami operatori (server/voice/line.ts LineOperator) */
 export type TrunkOperator = 'uztelecom' | 'skyline' | 'other';
@@ -370,6 +373,9 @@ export const api = {
   setPermission: (action: string, level: PermLevel) => call<PermissionsView>('/permissions', { method: 'PUT', body: { action, level } }),
   /** «So'rasin» turgan ishga javob: yes — Palantir o'zi bajaradi */
   decidePermission: (id: string, yes: boolean) => call<PermissionsView & { ok: boolean; text: string }>(`/permissions/approvals/${encodeURIComponent(id)}`, { body: { yes } }),
+  /** Palantir tugmasiz o'zi yozadigan xabar turlari (server/outreach/) */
+  ownSending: () => call<OwnSendingView>('/own-sending'),
+  setOwnSending: (body: { kind: FollowKind; on: boolean } | { perDay: number }) => call<OwnSendingView>('/own-sending', { method: 'PUT', body }),
   computer: () => call<ComputerView>('/account/computer'),
   setComputer: (mode: ComputerMode) => call<ComputerView>('/account/computer', { method: 'PUT', body: { mode } }),
   /** «Mening Chrome'im»: Chrome'da ulanish sozlamasi sahifasini (chrome://inspect) ochadi */

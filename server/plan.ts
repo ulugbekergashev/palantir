@@ -6,6 +6,7 @@
  */
 import type { IndustryProfile } from '../src/data/industries';
 import type { Lead, Task } from '../src/types';
+import type { FollowKind } from '../src/lib/outreach';
 import { dueLabel } from '../src/lib/week';
 
 export interface PlanInput {
@@ -35,11 +36,19 @@ export interface PlanInput {
   writer?: boolean;
   /** Bugun «Yo'qotildi»ga o'tkazilgan javobsiz mijozlar soni (stages.ts: giveUpSilent) */
   gaveUp?: number;
+  /**
+   * Egasi «o'zing yoz» degan turlar (outreach/): left — bugun yana nechta; resting — yaqinda o'zi yozgan mijozlar (hozircha tegilmaydi).
+   * Berilmasa — hamma xabar egasining tugmasi bilan
+   */
+  own?: { kinds: readonly FollowKind[]; left: number; resting?: ReadonlySet<string> };
 }
 
+/** Ertalab xabar tayyorlanadigan mijoz va xabar turi */
+export interface Prep { id: string; kind: FollowKind }
+
 export interface PlanButton { text: string; data: string }
-/** prep — yordamchi ertalab o'zi xabar tayyorlaydigan mijozlar (id), birinchi navbatdagilari */
-export interface Plan { html: string; buttons: PlanButton[][]; prep: string[] }
+/** prep — yordamchi ertalab o'zi xabar tayyorlaydigan mijozlar, birinchi navbatdagilari */
+export interface Plan { html: string; buttons: PlanButton[][]; prep: Prep[] }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const DAY_MS = 86_400_000;
@@ -77,6 +86,19 @@ export function forgottenLeads(leads: Lead[], now: Date, followDays: number): Le
   return leads.filter(l => !l.nextAt && idleDays(l, now) >= followDays).sort((a, b) => idleDays(b, now) - idleDays(a, now));
 }
 
+/**
+ * Kimga xabar tayyorlanadi: ruxsat berilgan turdagilar — kunlik chegaragacha (o'zi yuboradi), qolganlari — MAX_PREP tagacha karta bo'lib.
+ * Chegaradan oshgani kartaga o'tmaydi: egasi bu turdan bo'shagan, ular ertangi navbatda
+ */
+function pickPrep(candidates: { lead: Lead; kind: FollowKind }[], own: PlanInput['own']): { own: Prep[]; cards: Prep[] } {
+  const mine = (c: { lead: Lead; kind: FollowKind }) => !!own?.kinds.includes(c.kind) && c.lead.reachable;
+  const toPrep = (c: { lead: Lead; kind: FollowKind }): Prep => ({ id: c.lead.id, kind: c.kind });
+  return {
+    own: candidates.filter(c => mine(c) && !own!.resting?.has(c.lead.id)).slice(0, Math.max(0, own?.left ?? 0)).map(toPrep),
+    cards: candidates.filter(c => !mine(c)).slice(0, MAX_PREP).map(toPrep),
+  };
+}
+
 export function planText(p: PlanInput): Plan | null {
   const today = localStamp(p.now).slice(0, 10);
   const open = p.tasks.filter(t => t.status === 'open');
@@ -112,11 +134,15 @@ export function planText(p: PlanInput): Plan | null {
   // AI o'zi tayyorlaydigan xabar — faqat bizga o'zi yozgan mijozga: hech qachon yozmagan odamga birinchi bo'lib AI yozmaydi
   // (egasi o'zi so'rasa — boshqa gap, u «Yuborish»ni o'zi bosadi)
   const writer = p.writer !== false;
-  const prep = p.autoPrep && writer ? [...due, ...forgotten].filter(l => !!l.lastInboundAt).slice(0, MAX_PREP).map(l => l.id) : [];
+  const candidates = [...due.map(lead => ({ lead, kind: 'step' as const })), ...forgotten.map(lead => ({ lead, kind: 'silent' as const }))].filter(c => !!c.lead.lastInboundAt);
+  const picked = p.autoPrep && writer ? pickPrep(candidates, p.own) : { own: [], cards: [] };
+  const prep = [...picked.own, ...picked.cards];
+  /** Tugmasi kerak emas: hozir tayyorlanadi yoki ruxsat berilgan turda o'z navbatini kutyapti */
+  const handled = new Set([...prep.map(x => x.id), ...(p.autoPrep && writer ? candidates.filter(c => p.own?.kinds.includes(c.kind) && c.lead.reachable).map(c => c.lead.id) : [])]);
   if (forgotten.length) {
     section(`💤 Unutilgan ${many} (${forgotten.length})`, forgotten.slice(0, MAX_LINES).map(l => `• ${esc(nameOf(l))} — ${idleDays(l, p.now)} kundan beri${l.note ? ` · <i>${esc(cut(l.note, 60))}</i>` : ''}`));
     // AI o'zi tayyorlamaganlar (AI o'chiq yoki mijoz bizga hech yozmagan) — egasi tugma bilan o'zi tanlaydi
-    const byButton = forgotten.filter(l => !prep.includes(l.id));
+    const byButton = forgotten.filter(l => !handled.has(l.id));
     if (byButton.length && writer) {
       out.push('Keyingi qadam qo\'yilmagan. Tugmani bossangiz — AI administrator qayta yozish uchun xabar tayyorlaydi.');
       for (const l of byButton.slice(0, MAX_FOLLOW_BUTTONS)) buttons.push([{ text: `✍️ ${cut(nameOf(l), 28)}`, data: `fu|${l.id}` }]);
@@ -127,7 +153,8 @@ export function planText(p: PlanInput): Plan | null {
   // Har kuni qayta yozilmaydi: SILENT_LIMIT marta yozildi, javob yo'q — ro'yxatdan chiqdi; o'zi yozsa yoki qo'ng'iroq qilsa — qaytadi
   if (gaveUp) out.push('', `🔕 <b>${gaveUp} ta ${p.profile.customer.one}</b> ${SILENT_LIMIT} marta yozganimizga javob bermadi — «Yo'qotildi»ga o'tkazdim, endi har kuni yozmaymiz. O'zi yozsa yoki qo'ng'iroq qilsa — ro'yxatga qaytadi.`);
   // Sondan keyin birlik: «4 ta bemorga» (o'zbekchada «4 ta bemorlarga» emas)
-  if (prep.length) out.push('', `✍️ <b>AI administrator ${prep.length} ta ${p.profile.customer.one}ga xabar tayyorlayapti</b> — bir daqiqada shu yerga «Yuborish» tugmasi bilan keladi.`);
+  if (picked.own.length) out.push('', `✉️ <b>AI administrator ${picked.own.length} ta ${p.profile.customer.one}ga o'zi yozyapti</b> — shubhalisini avval sizga ko'rsatadi.`);
+  if (picked.cards.length) out.push('', `✍️ <b>AI administrator ${picked.cards.length} ta ${p.profile.customer.one}ga xabar tayyorlayapti</b> — bir daqiqada shu yerga «Yuborish» tugmasi bilan keladi.`);
   if (p.recall) {
     out.push('', `🔁 <b>Qaytarish kerak:</b> ${p.recall} ta bemor 6–12 oy oldin kelgan va boshqa kelmagan. Administrator qo'ng'iroq qilib, ko'rikka chaqirsa — eng arzon yangi bemor shu.`);
     buttons.push([{ text: "📋 Bemorlar ro'yxati", data: 'rc|list' }]);

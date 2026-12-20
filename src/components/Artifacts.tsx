@@ -140,6 +140,7 @@ export function FollowupCard({ outbound, notify, onChange }: { outbound: Outboun
         {outbound.reachable < outbound.leadIds.length && <span className="font-medium text-slate-400">({outbound.reachable} tasiga Telegram orqali boradi)</span>}
       </div>
       <p className="whitespace-pre-line rounded-xl bg-slate-50 p-3 text-sm text-slate-800">{outbound.text}</p>
+      {outbound.status === 'draft' && outbound.note && <p className="mt-2 text-xs text-slate-500">Palantir o'zi yubormadi: {outbound.note}.</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {outbound.status === 'sent' ? <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700"><CheckCircle2 className="h-4 w-4" /> Yuborildi: {outbound.sentCount} ta</span>
           : outbound.status === 'cancelled' ? <span className="text-xs font-bold text-slate-400">Bekor qilingan</span>

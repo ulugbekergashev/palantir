@@ -18,7 +18,8 @@ import { accessBlocked, accessNotice, accessView } from './hubAccess';
 import { env } from './env';
 import { crmBriefLines, crmConnected, crmWeekLine, recallPatients } from './crm/index';
 import { industryOf, isClinic } from '../src/data/industries';
-import { planText, type Plan, joinMorning, weeklyDue } from './plan';
+import { planText, type Plan, type Prep, joinMorning, weeklyDue } from './plan';
+import { ownSending } from './outreach/store';
 import { periodRange } from './crm/report';
 import { DAY_OUTCOME, askDay } from './outcome';
 import { flushDue } from './inbox/core';
@@ -119,8 +120,15 @@ export async function sendMorning(bot: BotService, biz: BusinessRow, now = new D
   if (!plan) return false;
   await bot.sendText(biz.ownerChatId, plan.html, plan.buttons);
   // Fonda: jadval kutib qolmaydi, xato bo'lsa reja baribir yuborilgan
-  if (plan.prep.length) void bot.prepareDay(biz, prepPrompt(plan.prep), '☀️ Bugungi xabarlarni tayyorla').catch(e => console.error(`[jadval] tayyorgarlik (${biz.profile.name}):`, (e as Error).message));
+  startPrep(bot, biz, plan.prep);
   return true;
+}
+
+/** Ertalabki tayyorgarlik: har mijozga xabar turini kod belgilaydi — egasi ruxsat bergan turdagisi tugmasiz ketadi (outreach/send.ts) */
+function startPrep(bot: BotService, biz: BusinessRow, prep: Prep[]): void {
+  if (!prep.length) return;
+  void bot.prepareDay(biz, prepPrompt(prep.map(p => p.id)), '☀️ Bugungi xabarlarni tayyorla', new Map(prep.map(p => [p.id, p.kind])))
+    .catch(e => console.error(`[jadval] tayyorgarlik (${biz.profile.name}):`, (e as Error).message));
 }
 
 /**
@@ -140,7 +148,7 @@ export async function morningMessage(bot: BotService, biz: BusinessRow, now = ne
   const messages = joinMorning(plan, dir, analyst ? { html: analyst, buttons: [] } : null);
   if (!messages.length) return false;
   for (const m of messages) await bot.sendText(biz.ownerChatId, m.html, m.buttons);
-  if (plan?.prep.length) void bot.prepareDay(biz, prepPrompt(plan.prep), '☀️ Bugungi xabarlarni tayyorla').catch(e => console.error(`[jadval] tayyorgarlik (${biz.profile.name}):`, (e as Error).message));
+  startPrep(bot, biz, plan?.prep ?? []);
   return true;
 }
 
@@ -156,7 +164,7 @@ export async function sendEvening(bot: BotService, biz: BusinessRow, now = new D
 
 /** Ertalabki tayyorgarlik topshirig'i: faqat mijoz id'lari (ism va izohlar — begona matn — yordamchi asbob orqali o'qiydi) */
 export const prepPrompt = (ids: string[]): string =>
-  `Morning preparation, without asking me anything. For each customer below, look them up with list_leads (lead_id). If Palantir can message them (reachable: true), prepare one short, warm follow-up that moves things forward with draft_followup — one call per customer, written for that customer and their next step. If they are not reachable, write in one line what I should say when I phone them. Set a next step with next_at for anyone who has none, and move an overdue next step to a sensible time after today's message — do it yourself, do not ask me. Then reply with a very short list: who, and what is ready. Customers: ${ids.join(', ')}.`;
+  `Morning preparation, without asking me anything. For each customer below, look them up with list_leads (lead_id). If Palantir can message them (reachable: true), prepare one short, warm follow-up that moves things forward with draft_followup — one call per customer, written for that customer and their next step. If they are not reachable, write in one line what I should say when I phone them. Always call draft_followup before update_lead. A result "sent" means the message has already gone out (I allowed that kind); "waiting" means I will press the button. Set a next step with next_at for anyone who has none, and move an overdue next step to a sensible time after today's message — do it yourself, do not ask me. Then reply with a very short list: to whom you have already written, and whose message waits for my button. Customers: ${ids.join(', ')}.`;
 
 export async function morningPlan(biz: BusinessRow, now = new Date(), opts: { weekly?: boolean } = {}): Promise<Plan | null> {
   const today = iso(now);
@@ -186,6 +194,7 @@ export async function morningPlan(biz: BusinessRow, now = new Date(), opts: { we
     outboundDrafts: outbound.list(biz.id, 50).filter(o => o.status === 'draft').length,
     // Mijozga yozish — Qabulxonaning ishi (bazada mijozlar bor bo'lsa — u jamoaga o'zi qo'shiladi: crewFromData)
     crmLines, holidays, recall: recall.length, autoPrep: env.aiEnabled, writer: crewHas(crewFromData(biz), 'qabulxona'), gaveUp,
+    own: { kinds: ownSending.kindsOn(biz.id), left: ownSending.perDay(biz.id) - ownSending.sentToday(biz.id, now), resting: ownSending.resting(biz.id, now) },
     week: monday ? { leadsAdded: leads.addedBetween(biz.id, weekFrom, weekTo), tasksDone: tasks.doneBetween(biz.id, weekFrom, weekTo), crmLine: weekLine } : null,
   });
 }
