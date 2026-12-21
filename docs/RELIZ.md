@@ -1,5 +1,13 @@
 Klinikalar shu kechasi o'zi yangilanadi. Yangilanishdan keyin biror narsa ishlamasa — Palantir o'zi oldingi nashrga qaytadi.
 
+## 0.4.48 da yangi
+
+- **Palantir daftari:** biror narsani yozib borish kerak bo'lsa (savdo, xarajat, qoldiq, davomat, qarz), Palantir'ga oddiy gap bilan ayting: «har kuni 21:00 da Azizdan nechta kofe sotilganini so'rab yozib bor». Karta keladi — nimalar so'raladi, kimdan, qachon. «Ha» bossangiz, daftar ochiladi.
+- **Xodimdan o'zi so'raydi:** vaqti kelganda xodimga Telegram'da savol boradi. U son yozadi, ovozli aytadi yoki tugmani bosadi. Javob bermasa — bir marta eslatadi, keyin sizga «kim yozmadi» deb aytadi. Xodim mijozlarni ko'rmaydi: Sozlamalar → Xodimlar'da vazifasini «Faqat daftar» qilib qo'yasiz.
+- **Hisobni dastur qiladi:** «bu oy qancha sotdik?» desangiz — jami, o'tgan davr bilan farqi va kim qaysi kuni yozmagani. Yozilmagan kun nol bo'lib hisoblanmaydi — alohida aytiladi.
+- **«Daftarlar» sahifasi:** panelda har daftarning ko'rsatkichlari, grafigi, kim yoki nima bo'yicha kesimi, yozuvlari. Yozuvni shu yerda qo'shasiz, tuzatasiz yoki o'chirasiz — kim nimani o'zgartirgani tarixda qoladi.
+- **Kechki xabarda:** bugungi daftarlar jami ham keladi. Kechroq so'raladigan daftar ertalabki rejada, dushanba kuni — o'tgan hafta jami.
+
 ## 0.4.47 da yangi
 
 - **Shart bo'lganda o'zi aytadi:** «mijozga yarim soat javob yozilmasa ayt», «mijoz qimmat deb yozsa ayt», «bir kunda 5 tadan ko'p qo'ng'iroq o'tkazib yuborilsa ayt», «murojaat odatdagidan kamaysa ayt» deysiz — Palantir yarim daqiqada bir tekshirib turadi va shart bajarilganda yozadi. Buni dastur o'zi hisoblaydi, AI limitingiz ketmaydi.

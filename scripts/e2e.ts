@@ -21,6 +21,7 @@ import { brainApiTests, brainFlowTests, brainLogicTests, brainVaultTests } from 
 import { mirrorTests } from './e2e-mirror';
 import { orderApiTests, orderLogicTests } from './e2e-orders';
 import { ruleApiTests } from './e2e-rules';
+import { notebookApiTests } from './e2e-notebooks';
 import { lineApiTests, lineLogicTests, zadarmaServer } from './e2e-line';
 import { docsApiTests, docsLogicTests } from './e2e-docs';
 import { insightsApiTests, insightsLogicTests } from './e2e-insights';
@@ -173,6 +174,7 @@ try {
   // Egasi ulangach: kamera qoidasi xabari Telegram'ga ham boradi
   await orderApiTests(crmHarness);
   await ruleApiTests(crmHarness);
+  await notebookApiTests(crmHarness);
   await lineApiTests(crmHarness);
 
   console.log('\n# Yordamchi: eslatma');

@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import { Copy, Inbox, Loader2, Phone, Trash2, UserPlus } from 'lucide-react';
-import type { RequestKind, RequestSource } from '../types';
+import type { RequestKind, RequestSource, StaffRole } from '../types';
 import { api, type RequestView, type TeamView } from '../data/api';
 import type { Notify } from '../components/Artifacts';
 import { Button, Card, EmptyState, Field, PageHeader, TextInput, controlClass, inputClass } from '../components/ui';
@@ -162,6 +162,10 @@ function TeamCard({ notify }: { notify: Notify }) {
             {team.staff.map(s => (
               <li key={s.id} className="flex flex-wrap items-center gap-3 py-2.5">
                 <span className="min-w-0 flex-1 font-semibold">{s.name}</span>
+                <select aria-label={`${s.name}ning vazifasi`} title="Qabulxona — mijozlar so'rovi keladi. Faqat daftar — mijozlar ko'rinmaydi, faqat daftar savollari keladi" value={s.role} onChange={e => api.setStaffRole(s.id, e.target.value as StaffRole).then(setTeam).catch(fail)} className={`${controlClass} h-9`}>
+                  <option value="reception">Qabulxona</option>
+                  <option value="worker">Faqat daftar</option>
+                </select>
                 {s.linked ? <span className="text-sm font-semibold text-emerald-700">✓ Telegram ulangan</span>
                   : s.link ? <Button size="sm" onClick={() => copy(s.link!)}><Copy className="h-3.5 w-3.5" aria-hidden="true" /> Havolani nusxalash</Button>
                   : <span className="text-sm text-slate-500">havola bot ulangach</span>}

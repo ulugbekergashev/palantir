@@ -21,6 +21,8 @@ const { noteAnswer, noteButton, noteMenu } = await import('../server/notebook/as
 const { decideNotebook, notebookDrafts, notebookHtml } = await import('../server/notebook/drafts');
 const { reportOf } = await import('../server/notebook/report');
 const { notebooksBlock } = await import('../server/notebook/tools');
+const { detailOf } = await import('../server/notebook/view');
+const { notebookEvening, notebookMorning, notebookWeek } = await import('../server/notebook/digest');
 const { staffMay } = await import('../server/access');
 const { setBotIdentity } = await import('../server/botIdentity');
 
@@ -239,6 +241,20 @@ await check('xodim yozgan matndan buyruq bajarilmaydi: daftar o\'qilgan javobda 
   await call('notebook_write', { notebook: nb.id, entries: [{ action: 'delete', row_id: row.id }] }, turn(biz, 'o\'sha yozuvni o\'chir', { readStrangers: true })); assert.equal(rows.count(nb.id), 0); assert.equal(rows.changes(nb.id)[0].action, 'delete');
 });
 
+console.log('Egasiga yig\'ma');
+await check("kechki xabarda bugungi jami va kim yozmagani; kechroq so'raladigan daftar — ertasi ertalab; ikkalasida ham bir marta", async () => {
+  const { biz, nb, person } = await opened({ ...SALES, who: ['Aziz', 'Vali'], at: '18:00' }), [k, t] = nb.columns.map(c => c.id), a = { id: person('Aziz').id, name: 'Aziz' };
+  for (let d = 1; d <= 6; d++) rows.add(biz.id, nb.id, `2026-06-0${d}`, { [k]: 20 }, a, 'telegram');
+  rows.add(biz.id, nb.id, '2026-06-08', { [k]: 34, [t]: 1_200_000 }, a, 'telegram');
+  const evening = notebookEvening(biz.id, 19, at('06-08 19:05'));
+  assert.ok(evening, 'kechki qism bor'); assert.match(plain(evening), /Kunlik savdo: Kofe: 34 dona · Tushum: 1 200 000 so'm — kofe odatdagidan 70% ko'p — yozmadi: Vali/);
+  assert.deepEqual(notebookMorning(biz.id, 19, at('06-09 08:00')), [], 'kechasi aytilgani ertalab takrorlanmaydi');
+  assert.equal(notebookEvening(biz.id, 17, at('06-08 17:05')), null, "savol 18:00 da — 17:00 dagi kechki xabarga ulgurmaydi");
+  assert.match(plain(notebookMorning(biz.id, 17, at('06-09 08:00'))[0]), /Kunlik savdo \(8-iyun\): Kofe: 34 dona/);
+  assert.match(plain(notebookMorning(biz.id, null, at('06-09 08:00'))[0] ?? ''), /34 dona/, "kechki yakun o'chiq — ertalab aytiladi");
+  assert.match(plain(notebookWeek(biz.id, '2026-06-08', at('06-08 08:00'))[0]), /Kofe: 120 dona/);
+});
+
 console.log('Hisob');
 await check('davr jami, oldingi davr, odam va kun bo\'yicha — kod hisoblaydi; yozilmagan kunlar jami bilan birga aytiladi', async () => {
   const { biz, nb, person } = await opened({ ...SALES, who: ['Aziz', 'Vali'] }), [k, t] = nb.columns.map(c => c.id), a = { id: person('Aziz').id, name: 'Aziz' }, v = { id: person('Vali').id, name: 'Vali' };
@@ -255,6 +271,25 @@ await check('qoldiq ustuni qo\'shilmaydi — oxirgi holat; voqealar daftarida mi
   await add('2026-06-01', { Kim: 'Ahmad aka', Summa: 100_000, Qoldiq: 100_000 }); await add('2026-06-01', { Kim: 'Salim', Summa: 70_000, Qoldiq: 170_000 }); await add('2026-06-03', { Kim: 'ahmad aka', Summa: 50_000, Qoldiq: 220_000 });
   const all = await call('notebook_read', { notebook: nb.id, from: '2026-06-01', to: '2026-06-30', group_by: 'Kim' }, turn(biz, 'x')); assert.equal(all.entries_count, 3); assert.equal(all.totals.Summa, "220 000 so'm"); assert.match(all.totals.Qoldiq, /220 000 so'm \(2026-06-03 holati\)/);
   const one = await call('notebook_read', { notebook: nb.id, from: '2026-06-01', to: '2026-06-30', search: 'Ahmad' }, turn(biz, 'x')); assert.equal(one.totals.Summa, "150 000 so'm");
+  assert.deepEqual(all.groups.map((g: Record<string, string | number>) => [g.Kim, g.entries]), [['ahmad aka', 2], ['Salim', 1]], "«Ahmad aka» va «ahmad aka» — bitta mijoz");
+});
+await check("daftar davr o'rtasida boshlangan bo'lsa — oldingi chala davr bilan solishtirilmaydi (har yangi daftar «+300%» bo'lib ko'rinardi)", async () => {
+  const { biz, nb, person } = await opened({ ...SALES, who: ['Aziz'] }), [k] = nb.columns.map(c => c.id), a = { id: person('Aziz').id, name: 'Aziz' };
+  rows.add(biz.id, nb.id, '2026-06-19', { [k]: 4 }, a, 'telegram'); rows.add(biz.id, nb.id, '2026-06-24', { [k]: 16 }, a, 'telegram');
+  const r = await call('notebook_read', { notebook: nb.id, from: '2026-06-21', to: '2026-06-27' }, turn(biz, 'x'));
+  assert.equal(r.previous_period.change, undefined); assert.match(r.previous_period.INCOMPLETE, /2026-06-19/);
+  const d = detailOf(nb, '2026-06-21', '2026-06-27', {}, at('06-27 23:00'));
+  assert.equal(d.previous?.since, '2026-06-19'); assert.equal(d.kpis[0].prev, null); assert.equal(d.kpis[0].value, 16);
+  assert.equal(d.points.length, 7); assert.equal(d.kpis[0].series[3], 16); assert.equal(d.kpis[0].series[0], null, "yozilmagan kun — nol emas");
+  assert.ok(d.points[0].gap, "21-iyun Aziz yozmagan — grafikda belgilanadi");
+  const full = detailOf(nb, '2026-06-20', '2026-06-20', {}, at('06-27 23:00'));
+  assert.equal(full.previous?.since, null, "birinchi yozuv oldingi davr boshida — solishtiriladi"); assert.equal(full.kpis[0].prev, 4);
+});
+await check("tuzatishda yozuvni shu odamning band kuniga ko'chirib bo'lmaydi — bir kun ikki marta sanalardi", async () => {
+  const { biz, nb } = await mine(), [k] = nb.columns.map(c => c.id), me = { id: 'owner', name: 'Egasi' };
+  const r1 = rows.add(biz.id, nb.id, '2026-06-10', { [k]: 3 }, me, 'chat'); rows.add(biz.id, nb.id, '2026-06-11', { [k]: 5 }, me, 'chat');
+  assert.match(await refuse('notebook_write', { notebook: nb.id, entries: [{ action: 'fix', row_id: r1.id, day: '2026-06-11' }] }, turn(biz, "kechagisini 11-iyunga o'tkaz")), /yozuvi bor/);
+  assert.equal(rows.get(biz.id, r1.id)?.day, '2026-06-10');
 });
 await check('to\'xtatilgan daftar so\'ramaydi va yozilmaydi; yozuvlar qoladi; qayta yoqilganda o\'tgan kun so\'ralmaydi', async () => {
   const { biz, aziz, nb } = await opened(); await tickNotebooks(at('06-21 21:00')); const n = sent.length;

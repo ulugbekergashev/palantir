@@ -18,6 +18,11 @@ export const numberText = (n: number): string => {
   const [whole, part] = String(Math.abs(Math.round(n * 1000) / 1000)).split('.');
   return `${n < 0 ? '−' : ''}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}${part ? `,${part}` : ''}`;
 };
+/** Grafik o'qi uchun qisqa: 12 ming, 1,2 mln */
+export const shortNumber = (n: number): string => {
+  const a = Math.abs(n), cut = (by: number, word: string) => `${numberText(Math.round((n / by) * 10) / 10)} ${word}`;
+  return a >= 1e9 ? cut(1e9, 'mlrd') : a >= 1e6 ? cut(1e6, 'mln') : a >= 1e4 ? cut(1e3, 'ming') : numberText(n);
+};
 export const unitOf = (c: NoteColumn): string => (c.type === 'money' ? c.unit ?? "so'm" : c.type === 'number' ? c.unit ?? '' : '');
 
 /** Bitta katak: «12 dona», «450 000 so'm», «ha», bo'sh — «—» */

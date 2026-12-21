@@ -16,6 +16,7 @@ import { AnalystArea, AssistantArea, HrArea, MarketingArea, ReceptionArea, Setti
 import { MiyaArea } from './pages/VaultPage';
 import { DirectorArea } from './pages/DirectorPage';
 import { CrewArea } from './pages/CrewPage';
+import { NotebooksArea } from './pages/notebooks/NotebooksPage';
 
 /**
  * Panel — bitta dastur, AI jamoa atrofida: bosh ekran (Palantir, ovoz bilan), jamoadagi xodimlar (asosiy — AI administrator va Palantir, Direktor — standart,
@@ -24,7 +25,7 @@ import { CrewArea } from './pages/CrewPage';
  */
 const TITLES: Record<Area, string> = {
   ai: 'Bosh sahifa', direktor: TEAM.direktor.name, qabulxona: TEAM.qabulxona.name, yordamchi: TEAM.yordamchi.name, kuzatuvchi: TEAM.kuzatuvchi.name,
-  tahlilchi: TEAM.tahlilchi.name, marketolog: 'Marketing', rekruter: 'HR', xodimlar: 'AI xodimlar', miya: 'Miya', sozlamalar: 'Sozlamalar',
+  tahlilchi: TEAM.tahlilchi.name, marketolog: 'Marketing', rekruter: 'HR', xodimlar: 'AI xodimlar', daftarlar: 'Daftarlar', miya: 'Miya', sozlamalar: 'Sozlamalar',
 };
 
 /** Hamma bo'lim — nav.ts dagi yagona ro'yxat (yangi bo'lim qo'shilsa, bu yerda alohida yozish shart emas) */
@@ -139,6 +140,7 @@ export default function LiveApp() {
           {area === 'marketolog' && <MarketingArea {...common} crew={crew} onStatus={setStatus} kontent={team?.kontent ?? null} target={team?.target ?? null} />}
           {area === 'rekruter' && <HrArea {...common} owner={who?.kind !== 'staff'} crew={crew} murabbiy={team?.murabbiy ?? null} />}
           {area === 'xodimlar' && <CrewArea crew={crew} locked={locked} onCrew={(c, l) => { setCrew(c); if (l) setLocked(l); }} notify={notify} owner={who?.kind !== 'staff'} />}
+          {area === 'daftarlar' && <NotebooksArea tab={tab} owner={who?.kind !== 'staff'} notify={notify} />}
           {area === 'miya' && <MiyaArea tab={tab} notify={notify} />}
           {area === 'sozlamalar' && (
             <SettingsArea {...common} onStatus={setStatus} onBiz={setBiz} offeringsRev={offeringsRev} onSaved={(b, rev) => { setBiz(b); setOfferingsRev(rev); }} />

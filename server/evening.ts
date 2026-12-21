@@ -1,7 +1,7 @@
 /**
  * Kechki BITTA xabar (B6, egasi qarori): kamera hisoboti, Palantir o'zi javob bergan (B7) va tugmasiz o'zi yozgan mijozlar
  * (outreach/offer.ts), javob kutayotgan ish xabarlari
- * (Kotib, inbox/workChats.ts) va «Kun qanday o'tdi» savoli.
+ * (Kotib, inbox/workChats.ts), bugungi daftarlar jami (notebook/digest.ts) va «Kun qanday o'tdi» savoli.
  * Avval uch alohida xabar edi (19:00 savol, kechki yig'ma, 20:00 kamera) va hammasi bitta «ertalabki xulosa» belgisiga bog'liq edi.
  *
  * Belgilar (profil): eveningReport — kun savoli va yig'ma, cameraReport — kamera qismi. Bo'lmasa — eski morningBrief bo'yicha:
@@ -21,6 +21,7 @@ import { cameraReport, cameraSentToday, markCameraSent } from './camera/report';
 import { workEveningHtml } from './inbox/workChats';
 import { ownDigest } from './outreach/offer';
 import { ownSending } from './outreach/store';
+import { notebookEvening } from './notebook/digest';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const EVENING_WINDOW_H = 3, CAMERA_WINDOW_H = 4;
@@ -33,6 +34,8 @@ const NO_NEWS = [[{ text: "Bugun aytadigan narsa yo'q", data: `od|${DAY_OUTCOME}
 const digestDay = new Map<string, string>();
 /** Kotib qismi (javob kutayotgan ish xabarlari) bugun yuborilganmi */
 const workDay = new Map<string, string>();
+/** Daftarlar qismi bugun yuborilganmi */
+const notebookDay = new Map<string, string>();
 const cameraRetryAt = new Map<string, number>();
 
 /** Kechki kun yakuni (savol va yig'ma) yoqilganmi */
@@ -68,6 +71,9 @@ export function joinEvening(parts: string[], buttons?: typeof NO_NEWS): { html: 
   return out.map((html, i) => ({ html, ...(buttons && i === out.length - 1 ? { buttons } : {}) }));
 }
 
+/** Kechki xabar boshlanadigan soat; kechki yakun o'chiq bo'lsa — null (daftarlar ertalabki rejaga tushadi) */
+export const eveningStart = (biz: BusinessRow): number | null => (eveningOn(biz) ? windowOf(cameraPartOn(biz))[0] : null);
+
 /** Kechki oraliq: kamera qismi bo'lsa — kamera soatidan (4 soat), bo'lmasa — EVENING_HOUR dan (3 soat) */
 const windowOf = (withCamera: boolean): [number, number] => {
   const from = withCamera ? env.cameraReportHour : env.eveningHour;
@@ -85,6 +91,7 @@ async function eveningFor(bot: BotService, biz: BusinessRow, now: Date, withCame
   // Yuborilgani bazada belgilanadi (digest_at): qayta yonish ikki marta aytmaydi; soati kelmagan kungi ham yo'qolmaydi
   const wrote = on ? ownDigest(biz.id) : null;
   const work = on && workDay.get(biz.id) !== day ? workEveningHtml(biz.id, now.getTime()) : null;
+  const books = on && notebookDay.get(biz.id) !== day ? notebookEvening(biz.id, windowOf(withCamera)[0], now) : null;
   let camera: string | null = null;
   if (withCamera && !cameraSentToday(biz.id, day) && (cameraRetryAt.get(biz.id) ?? 0) <= now.getTime()) {
     try {
@@ -94,7 +101,7 @@ async function eveningFor(bot: BotService, biz: BusinessRow, now: Date, withCame
       console.error(`[kechki] kamera hisoboti (${biz.profile.name}):`, (e as Error).message);
     }
   }
-  const parts = [camera, digest, wrote, work, check?.html].filter((p): p is string => !!p);
+  const parts = [camera, books, digest, wrote, work, check?.html].filter((p): p is string => !!p);
   for (const m of joinEvening(parts, check ? NO_NEWS : undefined)) await bot.sendText(biz.ownerChatId!, m.html, m.buttons);
   // Yuborilgach belgilanadi: savol kuniga bir marta (aytadigan narsa bo'lmasa ham — avvalgidek), yig'ma va kamera — faqat yuborilganda
   if (check) askDay(biz, check.taskIds, check.leadIds);
@@ -103,6 +110,7 @@ async function eveningFor(bot: BotService, biz: BusinessRow, now: Date, withCame
   if (wrote) ownSending.markDigest(biz.id, now);
   if (camera) markCameraSent(biz.id, day);
   if (work) workDay.set(biz.id, day);
+  if (books) notebookDay.set(biz.id, day);
   return parts.length > 0;
 }
 
@@ -127,6 +135,7 @@ export async function eveningTick(bot: BotService, transient: (e: unknown) => bo
       businesses.update(biz.id, { eveningDate: iso(now) });
       digestDay.set(biz.id, iso(now));
       workDay.set(biz.id, iso(now));
+      notebookDay.set(biz.id, iso(now));
       cameraRetryAt.set(biz.id, now.getTime() + CAMERA_RETRY_MS);
     }
   }

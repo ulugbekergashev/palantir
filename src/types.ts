@@ -583,6 +583,7 @@ export interface NotebookDetail {
   previous: { from: string; to: string; /** Daftar shu kundan boshlangan — oldingi davr to'liq emas, solishtirilmaydi */ since: string | null } | null;
   bucket: 'day' | 'week' | 'month'; points: { key: string; /** Shu kuni kimdir yozmagan */ gap: boolean }[]; kpis: NoteKpi[];
   /** Kesimlar: odam, tanlov va takrorlanadigan matn ustunlari bo'yicha */ groups: { by: string; name: string; rows: NoteGroupView[] }[];
+  /** Panelda yozuv kimniki bo'lishi mumkin: to'ldiruvchilar va egasi */ writers: { id: string; name: string }[];
   rows: NoteRow[]; total: number; missing: NoteGap[]; skipped: NoteGap[]; changes: NoteChange[];
 }
 /** Ochilmagan daftar kartasi: egasi «Ha» demaguncha hech kimdan hech narsa so'ralmaydi */

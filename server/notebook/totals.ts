@@ -27,9 +27,11 @@ export interface NoteGroup { key: string; rows: number; totals: ColumnTotal[] }
 export function groupRows(columns: readonly NoteColumn[], rows: readonly NoteRow[], by: GroupBy): NoteGroup[] {
   const time = by === 'day' || by === 'week' || by === 'month';
   const keyOf = (r: NoteRow): string => (by === 'day' ? r.day : by === 'week' ? iso(mondayOf(fromIso(r.day))) : by === 'month' ? r.day.slice(0, 7) : by === 'person' ? r.by : String(r.values[by] ?? '—'));
-  const groups = new Map<string, NoteRow[]>();
-  for (const r of rows) { const k = keyOf(r); groups.set(k, [...(groups.get(k) ?? []), r]); }
-  return [...groups].sort(([a, x], [b, y]) => (time ? (a < b ? -1 : 1) : y.length - x.length)).map(([key, list]) => ({ key, rows: list.length, totals: totalsOf(columns, list) }));
+  // «Ahmad aka» va «ahmad aka» — bitta mijoz; ko'rinishi — oxirgi yozilgani
+  const same = (k: string): string => (time || by === 'person' ? k : k.toLowerCase().replace(/[ʻʼ’‘`´]/g, "'").replace(/\s+/g, ' ').trim());
+  const groups = new Map<string, { key: string; list: NoteRow[] }>();
+  for (const r of rows) { const key = keyOf(r), id = same(key); groups.set(id, { key, list: [...(groups.get(id)?.list ?? []), r] }); }
+  return [...groups.values()].sort((a, b) => (time ? (a.key < b.key ? -1 : 1) : b.list.length - a.list.length)).map(({ key, list }) => ({ key, rows: list.length, totals: totalsOf(columns, list) }));
 }
 
 /** Davr: undan oldingi xuddi shuncha kun bilan solishtiriladi */

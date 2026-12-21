@@ -10,6 +10,7 @@ import type { AutoReply, Business, ChatEntry, DirectorView, Doc, GoalView, Inbox
 
 import type { ClientCardView, LeadRequest, RequestKind, StaffAccess, StaffMember } from '../types';
 import type { SmmView } from '../types';
+import type { NotebookCard, NotebookDetail, NotebookSummary, NoteRow, StaffRole } from '../types';
 import type { AdPlan, AdsView, AgentEvent, AgentOrder, HrView, BrandAnswers, ContentBrand, ContentDraft, ContentSettings, ContentSource, ContentVideo, EventMember, PlanItem, ResultsView, VideoScene, MarketingPost, OrderMember, OrderSpec, RuleDraft, RuleHistoryItem, PostView } from '../types';
 
 export interface ContentView {
@@ -277,6 +278,16 @@ export const api = {
   deleteOrder: (id: string) => call<{ ok: true }>(`/orders/${id}`, { method: 'DELETE' }),
   /** Suhbatda tuzilgan qoida: yoqilsinmi. ok: false — yoqilmadi, text — sababi (karta hozirgi holatda qaytadi) */
   decideRule: (id: string, yes: boolean) => call<{ ok: boolean; text: string; rule: RuleDraft }>(`/orders/drafts/${id}`, { body: { yes } }),
+  // ─── Daftarlar ───
+  notebooks: () => call<{ notebooks: NotebookSummary[]; drafts: NotebookCard[] }>('/notebooks'),
+  notebook: (id: string, q: { from: string; to: string; person?: string; search?: string }) => call<NotebookDetail>(`/notebooks/${id}?${new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1]))}`),
+  /** Daftar kartasi: ochilsinmi (yoki o'zgarsinmi). ok: false — ochilmadi, text — sababi */
+  decideNotebook: (id: string, yes: boolean) => call<{ ok: boolean; text: string; card: NotebookCard }>(`/notebooks/drafts/${id}`, { body: { yes } }),
+  switchNotebook: (id: string, active: boolean) => call<{ notebook: NotebookSummary }>(`/notebooks/${id}`, { method: 'PATCH', body: { active } }),
+  deleteNotebook: (id: string) => call<{ ok: true }>(`/notebooks/${id}`, { method: 'DELETE' }),
+  addNoteRow: (id: string, row: { day: string; personId: string; values: Record<string, string | null> }) => call<{ row: NoteRow }>(`/notebooks/${id}/rows`, { body: row }),
+  editNoteRow: (id: string, rowId: string, p: { day?: string; values: Record<string, string | null> }) => call<{ row: NoteRow }>(`/notebooks/${id}/rows/${rowId}`, { method: 'PATCH', body: p }),
+  deleteNoteRow: (id: string, rowId: string) => call<{ ok: true }>(`/notebooks/${id}/rows/${rowId}`, { method: 'DELETE' }),
   runOrder: (id: string) => call<{ result: string }>(`/orders/${id}/run`, { body: {} }),
   agentEvents: (member: OrderMember, cameraId?: string) => call<{ events: AgentEvent[] }>(`/agents/${member}/events${cameraId ? `?camera=${cameraId}` : ''}`),
   results: () => call<ResultsView>('/results'),
@@ -287,7 +298,8 @@ export const api = {
   openRequest: (r: { kind: RequestKind; leadId?: string; phone?: string; name?: string; summary: string; whenText?: string; dueAt?: string }) => call<{ request: RequestView }>('/requests', { body: r }),
   requestAction: (id: string, verb: 'done' | 'cancel' | 'no-answer' | 'note', text?: string) => call<{ request: RequestView }>(`/requests/${id}/${verb}`, { body: { text } }),
   staff: () => call<TeamView>('/staff'),
-  addStaff: (name: string) => call<TeamView>('/staff', { body: { name } }),
+  addStaff: (name: string, role: StaffRole = 'reception') => call<TeamView>('/staff', { body: { name, role } }),
+  setStaffRole: (id: string, role: StaffRole) => call<TeamView>(`/staff/${id}/role`, { method: 'PUT', body: { role } }),
   removeStaff: (id: string) => call<TeamView>(`/staff/${id}`, { method: 'DELETE' }),
   /** Xodimlarning panelga kirishi (faqat egasi): login va parol bir marta qaytadi; where — panel qayerdan ochiladi (klinika ichidan, Hub) */
   teamAccess: () => call<{ members: AccessMember[]; where: PanelWhere }>('/team-access'),

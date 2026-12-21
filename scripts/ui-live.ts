@@ -94,7 +94,7 @@ try {
   // Logotip havolasi (rasm, matnsiz) ro'yxatga kirmaydi
   const menuItems = async () => (await rail().getByRole('link').allInnerTexts()).map(t => t.trim().split('\n')[0]).filter(Boolean).join(', ');
   const first = await menuItems();
-  ok("yangi biznes: menyuda jamoa — Direktor, AI administrator (B1: asosiy) va Palantir (B3), keyin «Xodim qo'shish», Miya, Sozlamalar", first === "Bosh sahifa, Direktor, AI administrator, Palantir, Xodim qo'shish, Miya, Sozlamalar", first);
+  ok("yangi biznes: menyuda jamoa — Direktor, AI administrator (B1: asosiy) va Palantir (B3), keyin «Xodim qo'shish», Daftarlar, Miya, Sozlamalar", first === "Bosh sahifa, Direktor, AI administrator, Palantir, Xodim qo'shish, Daftarlar, Miya, Sozlamalar", first);
   const teamCards = page.getByRole('region', { name: 'AI jamoa' });
   // Karta — xodim nomi aniq shu bo'lgan havola («Xodim qo'shish» kartasining izohida ham xodim nomlari bor)
   const cardOf = (name: string) => teamCards.getByRole('link').filter({ has: page.getByText(name, { exact: true }) });
@@ -124,7 +124,7 @@ try {
     await card.getByText('Jamoada').waitFor({ timeout: 8000 });
   }
   const hired = await menuItems();
-  ok("ishga olinganlar menyuda darhol paydo bo'ldi (Marketing — uchta xodim bitta bo'limda)", hired === "Bosh sahifa, Direktor, AI administrator, Palantir, Kuzatuvchi, Tahlilchi, Marketing, Xodim qo'shish, Miya, Sozlamalar", hired);
+  ok("ishga olinganlar menyuda darhol paydo bo'ldi (Marketing — uchta xodim bitta bo'limda)", hired === "Bosh sahifa, Direktor, AI administrator, Palantir, Kuzatuvchi, Tahlilchi, Marketing, Xodim qo'shish, Daftarlar, Miya, Sozlamalar", hired);
   const tracker = page.getByRole('article', { name: 'Kuzatuvchi', exact: true });
   await tracker.getByRole('button', { name: 'Olib tashlash' }).click();
   ok("olib tashlashdan oldin nima to'xtashi aytiladi", await visible(tracker.getByText(/kechki hisoboti to'xtaydi.*o'chmaydi/)));
@@ -237,6 +237,51 @@ try {
   ok("«Ha, yoqilsin» — karta yoqilganini aytadi, tugmalari yo'qoladi", await visible(ruleCard.getByText('Yoqildi', { exact: false })) && await ruleCard.getByRole('button').count() === 0);
   await shot('05e-qoida-yoqildi');
   ai.owner = null;
+
+  console.log('\n# Daftarlar');
+  await go('daftarlar');
+  ok("«Daftarlar»: bo'sh — gap bilan ochish misollari", await visible(page.getByText("Hali daftar yo'q")) && await page.getByText(/Xarajatlarni yozib boraman/).isVisible());
+  ai.owner = messages => {
+    const last = messages[messages.length - 1];
+    if (Array.isArray(last.content) && last.content.some(b => b.type === 'tool_result')) return { content: [{ type: 'text', text: 'Daftar kartasi tayyor.' }], stop: 'end_turn' };
+    return { content: [{ type: 'tool_use', id: 'toolu_ui_nb', name: 'propose_notebook', input: {
+      name: 'Kunlik savdo', purpose: 'Har kuni qancha sotildi', mode: 'daily', who: ['owner'], at: '21:00',
+      columns: [{ name: 'Sotildi', type: 'number', unit: 'dona' }, { name: 'Tushum', type: 'money' }, { name: "To'lov", type: 'choice', options: ['Naqd', 'Karta'] }],
+    } }], stop: 'tool_use' };
+  };
+  await go('yordamchi/suhbat');
+  await send('Har kuni savdoni yozib boraman');
+  const nbCard = page.getByRole('region', { name: 'Daftar: Kunlik savdo' });
+  ok("suhbatda daftar kartasi: ustunlari, qachon, «Ha, ochilsin»", await visible(nbCard, 15000) && await nbCard.getByText(/Sotildi/).isVisible() && await nbCard.getByText(/21:00/).isVisible());
+  await nbCard.getByRole('button', { name: 'Ha, ochilsin' }).click();
+  ok("«Ha» — ochildi, tugmalar yo'qoldi", await visible(nbCard.getByText(/Ochildi/)) && await nbCard.getByRole('button').count() === 0);
+  ai.owner = null;
+  await go('daftarlar');
+  const tile = page.getByRole('link', { name: /Kunlik savdo/ });
+  ok("ro'yxatda daftar kartasi", await visible(tile));
+  await tile.click();
+  ok("daftar sahifasi: sarlavha, davr, yozuv qo'shish", await visible(page.getByRole('heading', { name: 'Kunlik savdo', level: 1 })) && await page.getByRole('button', { name: '30 kun' }).isVisible());
+  for (const [day, sold, cash] of [[-2, '12', '450 ming'], [-1, '9', '1,2 mln'], [0, '15', '600000']] as const) {
+    await page.getByRole('button', { name: "Yozuv qo'shish" }).click();
+    const f = page.getByRole('form', { name: "Yozuv qo'shish" });
+    const d = new Date(Date.now() + day * 86_400_000);
+    await f.getByLabel('Kun').fill(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+    await f.getByLabel('Sotildi, dona').fill(sold);
+    await f.getByLabel("Tushum, so'm").fill(cash);
+    await f.getByLabel("To'lov").selectOption(day === -1 ? 'Karta' : 'Naqd');
+    await f.getByRole('button', { name: 'Saqlash' }).click();
+    await f.waitFor({ state: 'detached', timeout: 8000 });
+  }
+  const sum = page.getByRole('button', { name: /Sotildi.*36 dona/ });
+  ok("ko'rsatkich: 36 dona jami (server hisobi), tushum 2 250 000", await visible(sum) && await page.getByRole('button', { name: /Tushum.*2 250 000/ }).isVisible());
+  ok("grafik va «To'lov» kesimi chiqdi", await page.getByRole('img', { name: /«Sotildi» grafigi/ }).isVisible() && await page.getByRole('heading', { name: "To'lov" }).isVisible());
+  ok("jadvalda «1,2 mln» → 1 200 000 so'm", await page.getByRole('cell', { name: "1 200 000 so'm" }).isVisible());
+  await shot('05f-daftar', true);
+  await page.getByRole('button', { name: /^Tuzatish: / }).first().click();
+  const edit = page.getByRole('form', { name: 'Yozuvni tuzatish' });
+  await edit.getByLabel('Sotildi, dona').fill('16');
+  await edit.getByRole('button', { name: 'Saqlash' }).click();
+  ok("tuzatildi: jami 37, tarixda kim nimani o'zgartirgani", await visible(page.getByRole('button', { name: /Sotildi.*37 dona/ })) && await page.getByText("O'zgarishlar tarixi (1)").isVisible());
   await go('yordamchi/topshiriqlar');
   ok("yoqilgan qoida topshiriqlar ro'yxatida", await visible(page.getByText("Har kuni muddati o'tgan vazifalarni tekshiradi, bo'lsa — aytadi")) && await page.getByText(/Jadval · 23:50/).isVisible());
   await shot('05f-qoida-royxatda', true);

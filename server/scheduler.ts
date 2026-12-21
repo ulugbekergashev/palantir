@@ -23,7 +23,8 @@ import { ownSending } from './outreach/store';
 import { periodRange } from './crm/report';
 import { DAY_OUTCOME, askDay } from './outcome';
 import { flushDue } from './inbox/core';
-import { eveningCheck, eveningTick } from './evening';
+import { eveningCheck, eveningStart, eveningTick } from './evening';
+import { notebookMorning, notebookWeek } from './notebook/digest';
 import { workTick } from './inbox/workChats';
 import { pollInstagram } from './inbox/instagram';
 import { syncTasks } from './brain/mirror';
@@ -193,9 +194,9 @@ export async function morningPlan(biz: BusinessRow, now = new Date(), opts: { we
     repliesPending: replies.pendingTotal(biz.id),
     outboundDrafts: outbound.list(biz.id, 50).filter(o => o.status === 'draft').length,
     // Mijozga yozish — Qabulxonaning ishi (bazada mijozlar bor bo'lsa — u jamoaga o'zi qo'shiladi: crewFromData)
-    crmLines, holidays, recall: recall.length, autoPrep: env.aiEnabled, writer: crewHas(crewFromData(biz), 'qabulxona'), gaveUp,
+    crmLines, holidays, notebooks: notebookMorning(biz.id, eveningStart(biz), now), recall: recall.length, autoPrep: env.aiEnabled, writer: crewHas(crewFromData(biz), 'qabulxona'), gaveUp,
     own: { kinds: ownSending.kindsOn(biz.id), left: ownSending.perDay(biz.id) - ownSending.sentToday(biz.id, now), resting: ownSending.resting(biz.id, now) },
-    week: monday ? { leadsAdded: leads.addedBetween(biz.id, weekFrom, weekTo), tasksDone: tasks.doneBetween(biz.id, weekFrom, weekTo), crmLine: weekLine } : null,
+    week: monday ? { leadsAdded: leads.addedBetween(biz.id, weekFrom, weekTo), tasksDone: tasks.doneBetween(biz.id, weekFrom, weekTo), crmLine: weekLine, notebooks: notebookWeek(biz.id, thisMonday, now) } : null,
   });
 }
 

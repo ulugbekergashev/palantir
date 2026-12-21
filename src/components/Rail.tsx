@@ -1,12 +1,12 @@
 /**
- * Chap ustun (telefonda — pastki panel): Palantir (ovoz), AI jamoa (faqat ishga olinganlar) va «Xodim qo'shish», Miya, Sozlamalar.
+ * Chap ustun (telefonda — pastki panel): Palantir (ovoz), AI jamoa (faqat ishga olinganlar) va «Xodim qo'shish», Daftarlar, Miya, Sozlamalar.
  * Hamma bo'limda bir xil — dastur bitta. Kompyuterda — ixcham qatorlar (belgi va nom bir qatorda), guruhlarga bo'lingan.
  * Tepadagi tugma ustunni yig'adi (faqat belgilar) — tanlov shu kompyuterda eslab qolinadi; kenglik --rail o'zgaruvchisida (LiveApp).
  * Telefonda pastda — Palantir va jamoadan 5 tagacha tugma (yetti tugma, barmoq sig'adi): avval ishchi xodimlar, joy qolsa Direktor
  * va «Qo'shish»; qolgani, Miya, Sozlamalar, Quloq va Chiqish — «Ko'proq» ichida.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Brain, Ear, EarOff, Ellipsis, LogOut, PanelLeftClose, PanelLeftOpen, Plus, Settings, Sparkles, type LucideIcon } from 'lucide-react';
+import { Brain, Ear, EarOff, Ellipsis, LogOut, NotebookPen, PanelLeftClose, PanelLeftOpen, Plus, Settings, Sparkles, type LucideIcon } from 'lucide-react';
 import type { Wake } from '../lib/useWake';
 import type { Area } from '../lib/nav';
 import { hrefOf } from '../lib/nav';
@@ -52,7 +52,7 @@ export function Rail({ area, team, crew, ownerName, onLogout, wake, allowed }: {
     return [{ area: m as Area, label: solo ? TEAM[solo].name : DEPARTMENT_LABEL[m] ?? TEAM[m].name, icon: TEAM[solo ?? m].icon, badge: team ? inside.reduce((n, x) => n + team[x].badge, 0) : undefined, live: !!team && inside.some(x => team[x].live) }];
   }).filter(it => open(it.area));
   const add: Item[] = [{ area: 'xodimlar' as Area, label: "Xodim qo'shish", icon: Plus }].filter(it => open(it.area));
-  const rest: Item[] = [{ area: 'miya' as Area, label: 'Miya', icon: Brain }].filter(it => open(it.area));
+  const rest: Item[] = [{ area: 'daftarlar' as Area, label: 'Daftarlar', icon: NotebookPen }, { area: 'miya' as Area, label: 'Miya', icon: Brain }].filter(it => open(it.area));
   // Telefonning pastki paneli: avval ishchi xodimlar, joy qolsa Direktor va «Qo'shish»; qolgani «Ko'proq» ichida
   const bar = new Set<Area>(['ai', ...[...members.filter(it => it.area !== 'direktor'), ...members.filter(it => it.area === 'direktor'), ...add].slice(0, PHONE_SLOTS).map(it => it.area)]);
   const more: Item[] = [...members, ...add, ...rest, { area: 'sozlamalar' as Area, label: 'Sozlamalar', icon: Settings }].filter(it => !bar.has(it.area) && open(it.area));

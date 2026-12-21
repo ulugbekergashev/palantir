@@ -2,7 +2,7 @@
  * Palantir daftari — baza: daftarlar, yozuvlar, yozuv o'zgarishlari tarixi va xodimga berilgan savollar (kim, qaysi kun, qaysi bosqichda).
  * Har so'rov biznes id'si bilan cheklangan. Yozuvni faqat shu fayl o'zgartiradi — o'zgarish tarixga tushmay qolmaydi.
  */
-import type { Notebook, NotebookSpec, NoteColumn, NoteRow, NoteVia } from '../../src/types';
+import type { Notebook, NotebookSpec, NoteChange, NoteColumn, NoteRow, NoteVia } from '../../src/types';
 import { OWNER } from '../../src/lib/notebook';
 import { businesses, newId, sql, type Row } from '../db';
 import { staff, type StaffRow } from '../requests/store';
@@ -81,9 +81,7 @@ const toRow = (r: Row): NoteRow => ({
 });
 /** Kim o'zgartirdi (yozuv kimniki ekani — alohida: person) */
 export interface Editor { by: string; via: NoteVia }
-export type ChangeAction = 'edit' | 'delete';
-export interface RowChange { rowId: string; day: string; action: ChangeAction; by: string; via: NoteVia; at: string; before: NoteRow['values'] | null; after: NoteRow['values'] | null }
-const logChange = (bizId: string, old: NoteRow, action: ChangeAction, who: Editor, after: NoteRow['values'] | null) =>
+const logChange = (bizId: string, old: NoteRow, action: NoteChange['action'], who: Editor, after: NoteRow['values'] | null) =>
   sql.run('INSERT INTO notebook_changes (id, business_id, notebook_id, row_id, day, action, by_name, via, at, before, after) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     newId(12), bizId, old.notebookId, old.id, old.day, action, who.by.slice(0, 80), who.via, sql.nowIso(), JSON.stringify(old.values), after && JSON.stringify(after));
 const PAGE = 2000;
@@ -120,13 +118,16 @@ export const rows = {
   latest: (notebookId: string, limit = 50): NoteRow[] => sql.many('SELECT * FROM notebook_rows WHERE notebook_id = ? ORDER BY day DESC, created_at DESC LIMIT ?', toRow, notebookId, Math.min(limit, PAGE)),
   /** Shu odamning shu kundagi yozuvi (daily: bir kunda bitta) */
   of: (notebookId: string, personId: string, day: string): NoteRow | null => sql.one('SELECT * FROM notebook_rows WHERE notebook_id = ? AND person_id = ? AND day = ? ORDER BY created_at DESC', toRow, notebookId, personId, day) ?? null,
+  /** Shu odamning shu kuni boshqa yozuvi bormi (kunlik daftarda yozuvni band kunga ko'chirib bo'lmaydi — kun ikki marta sanalardi) */
+  twin: (row: NoteRow, day: string): NoteRow | null => sql.one('SELECT * FROM notebook_rows WHERE notebook_id = ? AND person_id = ? AND day = ? AND id <> ?', toRow, row.notebookId, row.personId, day, row.id) ?? null,
+  firstDay: (notebookId: string): string | null => sql.one('SELECT MIN(day) d FROM notebook_rows WHERE notebook_id = ?', r => sql.str(r.d), notebookId) ?? null,
   onDay: (notebookId: string, day: string): NoteRow[] => sql.many('SELECT * FROM notebook_rows WHERE notebook_id = ? AND day = ? ORDER BY created_at', toRow, notebookId, day),
   count: (notebookId: string): number => Number(sql.one('SELECT COUNT(*) n FROM notebook_rows WHERE notebook_id = ?', r => r.n, notebookId) ?? 0),
   /** Shu odam yozgan oxirgi sonlar — «odatdagidan farq qiladimi» uchun; tuzatilayotgan yozuvning o'zi hisobga olinmaydi */
   history: (notebookId: string, column: NoteColumn, personId: string, exceptRow: string | null, limit = 30): number[] =>
     sql.many('SELECT * FROM notebook_rows WHERE notebook_id = ? AND person_id = ? ORDER BY day DESC, created_at DESC LIMIT ?', toRow, notebookId, personId, limit).filter(r => r.id !== exceptRow).map(r => r.values[column.id]).filter((v): v is number => typeof v === 'number'),
-  changes: (notebookId: string, limit = 60): RowChange[] => sql.many('SELECT * FROM notebook_changes WHERE notebook_id = ? ORDER BY at DESC, rowid DESC LIMIT ?',
-    r => ({ rowId: String(r.row_id), day: String(r.day), action: String(r.action) as ChangeAction, by: String(r.by_name), via: String(r.via) as NoteVia, at: String(r.at), before: parse<NoteRow['values'] | null>(r.before, null), after: parse<NoteRow['values'] | null>(r.after, null) }), notebookId, limit),
+  changes: (notebookId: string, limit = 60): NoteChange[] => sql.many('SELECT * FROM notebook_changes WHERE notebook_id = ? ORDER BY at DESC, rowid DESC LIMIT ?',
+    r => ({ rowId: String(r.row_id), day: String(r.day), action: String(r.action) as NoteChange['action'], by: String(r.by_name), via: String(r.via) as NoteVia, at: String(r.at), before: parse<NoteRow['values'] | null>(r.before, null), after: parse<NoteRow['values'] | null>(r.after, null) }), notebookId, limit),
 };
 
 // ─── Savollar ─────────────────────────────────────────────────────────────────

@@ -23,8 +23,10 @@ export interface PlanInput {
   /** Klinika: bugungi qabullar va ogohlantirishlar (tayyor qatorlar) */
   crmLines: string[];
   holidays: string[];
+  /** Kecha kechki xabarga ulgurmagan daftarlar (notebook/digest.ts, tayyor qatorlar) */
+  notebooks?: string[];
   /** Dushanba: o'tgan hafta (dushanbadan yakshanbagacha) */
-  week: { leadsAdded: number; tasksDone: number; crmLine: string | null } | null;
+  week: { leadsAdded: number; tasksDone: number; crmLine: string | null; notebooks?: string[] } | null;
   /** Klinika, dushanba: 6–12 oy oldin kelgan bemorlar soni */
   recall: number;
   /** AI ishlaydi: bugungi va unutilgan mijozlarga xabarni Qabulxona o'zi tayyorlaydi — tugma o'rniga */
@@ -111,9 +113,9 @@ export function planText(p: PlanInput): Plan | null {
   const fresh = p.leads.filter(l => p.now.getTime() - Date.parse(l.createdAt) < DAY_MS && !listed.has(l.id));
   const waiting = p.repliesPending + p.outboundDrafts;
   // Hafta yakuni faqat aytadigan narsa bo'lsa (hammasi nol — shovqin)
-  const week = p.week && (p.week.leadsAdded || p.week.tasksDone || p.week.crmLine) ? p.week : null;
+  const week = p.week && (p.week.leadsAdded || p.week.tasksDone || p.week.crmLine || p.week.notebooks?.length) ? p.week : null;
   const gaveUp = p.gaveUp ?? 0;
-  const somethingToSay = overdue.length || todays.length || due.length || forgotten.length || fresh.length || waiting || p.crmLines.length || p.holidays.length || week || p.recall || gaveUp;
+  const somethingToSay = overdue.length || todays.length || due.length || forgotten.length || fresh.length || waiting || p.crmLines.length || p.notebooks?.length || p.holidays.length || week || p.recall || gaveUp;
   if (!somethingToSay) return null;
 
   const { many } = p.profile.customer;
@@ -126,6 +128,7 @@ export function planText(p: PlanInput): Plan | null {
     out.push('', `⏳ <b>Tasdig'ingizni kutyapti:</b> ${parts} — Telegram'dagi kartalarda «Yuborish»ni bosing.`);
   }
   if (p.crmLines.length) out.push('', ...p.crmLines);
+  section('📒 Daftarlar', p.notebooks ?? []);
   section(`📌 Bugungi qadamlar (${due.length})`, due.slice(0, MAX_LINES).map(l =>
     `• ${esc(nameOf(l))} — ${esc(cut(l.nextStep ?? "bog'lanish", 80))}${l.nextAt! < `${today}T00:00` ? ` — <i>${dueLabel('uz', l.nextAt!, p.now)}</i>` : ''}`));
   const taskLine = (t: Task) => `• ${esc(t.title)}${t.dueAt ? ` — <i>${dueLabel('uz', t.dueAt, p.now)}</i>` : ''}`;
@@ -162,6 +165,7 @@ export function planText(p: PlanInput): Plan | null {
   section(`Yangi ${many} (${fresh.length})`, fresh.slice(0, MAX_LINES).map(l => `• ${esc(nameOf(l))}${l.phone ? ` — ${esc(l.phone)}` : ''}`));
   if (week) {
     section("📊 O'tgan hafta (dushanba–yakshanba)", [`• Yangi ${many}: ${week.leadsAdded}`, `• Bajarilgan vazifalar: ${week.tasksDone}`, ...(week.crmLine ? [`• ${week.crmLine}`] : [])]);
+    section("📒 O'tgan hafta daftarlari", week.notebooks ?? []);
   }
   if (p.holidays.length) out.push('', ...p.holidays);
   out.push('', 'Nima qilamiz? Yozing yoki ovozli xabar yuboring.');

@@ -6,7 +6,7 @@
  *   - daftardagi matnni xodimlar yozadi — begona matn: undan keyin faqat egasi shu xabarida aytgan son yoziladi.
  */
 import { z } from 'zod';
-import type { NoteRow, NotebookSpec, NoteValue } from '../../src/types';
+import type { NoteGap, NoteRow, NotebookSpec, NoteValue } from '../../src/types';
 import { MAX_COLUMNS, MAX_PEOPLE, OWNER, askText, columnText, counted, rowText, totalText, valueText } from '../../src/lib/notebook';
 import { iso } from '../../src/lib/week';
 import { botIdentity } from '../botIdentity';
@@ -18,7 +18,7 @@ import { staff } from '../requests/store';
 import { PHOTO_REFUSAL, ToolError, UNATTENDED_REFUSAL, assertOwnNumbers, assertOwnWords, def, type ToolCtx } from '../toolkit';
 import { writtenByOwner } from './ask';
 import { decideNotebook, linksOf, newPerson, notebookDrafts, notebookProblem } from './drafts';
-import { reportOf, type Gap, type NotebookReport } from './report';
+import { reportOf, type NotebookReport } from './report';
 import { NOTE_TOTALS, NOTE_TYPES, clean, nameKey, notebookName, realDay, toAsk, toColumns, toValues } from './spec';
 import { notebooks, peopleOf, personOf, rows, type NotebookRecord } from './store';
 import { groupRows, type ColumnTotal } from './totals';
@@ -125,7 +125,7 @@ function propose(i: ProposalInput, ctx: ToolCtx) {
 // ─── Hisob ────────────────────────────────────────────────────────────────────
 
 const totalsView = (list: readonly ColumnTotal[]) => Object.fromEntries(list.map(t => [t.column.name, totalText(t.column, t.value) + (t.column.total === 'last' && t.day ? ` (${t.day} holati)` : t.column.total === 'avg' ? " (o'rtacha)" : '')]));
-const gapsView = (list: readonly Gap[]) => {
+const gapsView = (list: readonly NoteGap[]) => {
   const days = new Map<string, string[]>();
   for (const g of list) days.set(g.day, [...(days.get(g.day) ?? []), g.name]);
   return [...days].slice(-GAPS_SHOWN).map(([day, who]) => `${day}: ${who.join(', ')}`);
@@ -169,7 +169,7 @@ function read(i: z.infer<typeof Read>, ctx: ToolCtx, now = new Date()) {
   return {
     notebook: n.name, ...(n.active ? {} : { stopped: true }), period: `${from} — ${to}`, entries_count: r.rows.length,
     totals: totalsView(r.totals),
-    ...(r.previous ? { previous_period: { period: `${r.previous.from} — ${r.previous.to}`, totals: totalsView(r.previous.totals), change: change(r) } } : { previous_period: "yozuv yo'q — solishtirib bo'lmaydi" }),
+    ...(r.previous ? { previous_period: { period: `${r.previous.from} — ${r.previous.to}`, totals: totalsView(r.previous.totals), ...(r.previous.since ? { INCOMPLETE: `the notebook started on ${r.previous.since}, inside this earlier period — do not compare with it or say growth` } : { change: change(r) }) } } : { previous_period: "yozuv yo'q — solishtirib bo'lmaydi" }),
     ...(r.lastBy.length ? { latest_by_person: r.lastBy.map(x => ({ column: n.columns.find(c => c.id === x.columnId)!.name, by: x.by.map(b => `${b.name}: ${totalText(b.total.column, b.total.value)} (${b.total.day})`) })) } : {}),
     // Chala davr yashirilmaydi: yetmagan kunlar bilan chiqqan jami — kam ko'rsatilgan jami
     ...(r.missing.length ? { NOT_FILLED: { count: r.missing.length, days: gapsView(r.missing), note: 'The totals do not include these days — say so when you give the numbers' } } : {}),
@@ -221,6 +221,8 @@ function plan(n: NotebookRecord, e: z.infer<typeof Entry>, today: string): Step 
   if (e.action === 'fix') {
     const row = rowFor(n, e.row_id);
     if (!given && !e.day) throw new ToolError("Nimasi o'zgaradi? values yoki day bering");
+    const busy = n.mode === 'daily' && e.day ? rows.twin(row, e.day) : null;
+    if (busy) throw new ToolError(`${e.day} uchun ${row.by}ning yozuvi bor (row_id ${busy.id}): ${rowText(n.columns, busy.values)}. Kunlik daftarda bir kunga bitta yozuv — qaysi biri to'g'ri ekanini egasidan so'rang`);
     return { action: 'fix', row, day: e.day ?? row.day, who: { id: row.personId, name: row.by }, values };
   }
   if (!Object.values(values).some(v => v !== null)) throw new ToolError("Yozuvda birorta ham qiymat yo'q");

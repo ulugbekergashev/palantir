@@ -69,6 +69,7 @@ import { forgetLead } from './forget';
 import { telegramBusinessStatus } from './inbox/telegramBusiness';
 import { ruleDrafts } from './orders/drafts';
 import { notebookDrafts } from './notebook/drafts';
+import { mountNotebooks } from './notebook/routes';
 import { mountOrders } from './orders/routes';
 import { mountDirector } from './director/routes';
 import { lockedCrew, mountCrew, syncCrew, tariffGuard } from './crew';
@@ -904,6 +905,7 @@ export function createApp(bot: BotService) {
   mountPhone(app, { asBiz, asOwner, bad, fail, clientKey });
   mountBrain(app, { asBiz, bad, fail });
   mountOrders(app, { asBiz, bad, fail, bot });
+  mountNotebooks(app, { asBiz, bad, bot });
   mountDirector(app, { asBiz, fail });
   mountCrew(app, { asOwner, bad });
   // Ruxsatlar jadvali: «Ha» bosilganda yaratilgan hujjat va boshqalar Telegram'ga ham (ulangan bo'lsa)

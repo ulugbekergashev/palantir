@@ -10,7 +10,7 @@ import type { NoteColumn, NoteRow } from '../src/types';
 const { parseAnswer, parseNumber, splitAnswers } = await import('../server/notebook/answer');
 const { toAsk, toColumns } = await import('../server/notebook/spec');
 const { before, groupRows, totalsOf } = await import('../server/notebook/totals');
-const { askText, numberText, valueText } = await import('../src/lib/notebook');
+const { askText, numberText, shortNumber, valueText } = await import('../src/lib/notebook');
 
 let failed = 0;
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -104,6 +104,7 @@ await check('guruhlash: kun, hafta, oy, odam va tanlov bo\'yicha', () => {
   assert.deepEqual(before('2026-12-14', '2026-12-20'), { from: '2026-12-07', to: '2026-12-13' });
 });
 await check('ko\'rinish: minglar ajratiladi, birlik yoziladi', () => {
+  assert.deepEqual([0, 950, 9_999, 12_000, 1_250_000, 3_000_000_000, -45_000].map(shortNumber), ['0', '950', '9 999', '12 ming', '1,3 mln', '3 mlrd', '−45 ming'], "grafik o'qi uchun qisqa son");
   assert.equal(numberText(1234567.5), '1 234 567,5'); assert.equal(valueText(money, 450_000), "450 000 so'm"); assert.equal(valueText(col(), 0), '0 dona'); assert.equal(valueText(col(), null), '—'); assert.equal(valueText(col({ type: 'yesno' }), 0), "yo'q");
 });
 

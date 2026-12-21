@@ -2,22 +2,24 @@
  * Daftar bo'yicha davr hisoboti: hisob, oldingi xuddi shunday davr, kim qaysi kuni yozmagani. Suhbat asboblari ham, panel ham shundan
  * foydalanadi — egasi Telegram'da va panelda bir xil sonni ko'radi.
  */
-import type { NoteRow } from '../../src/types';
+import type { NoteAsk, NoteGap, NoteRow } from '../../src/types';
 import { counted } from '../../src/lib/notebook';
-import { iso } from '../../src/lib/week';
+import { addDays, fromIso, iso } from '../../src/lib/week';
 import { asks, peopleOf, personOf, rows, type NotebookRecord } from './store';
 import { nameKey } from './spec';
 import { before, expectedDays, totalOf, totalsOf, type ColumnTotal } from './totals';
 
-export interface Gap { day: string; personId: string; name: string }
 export interface NotebookReport {
   from: string; to: string; rows: NoteRow[]; totals: ColumnTotal[];
-  /** Oldingi xuddi shuncha kun; unda yozuv bo'lmasa — null (solishtirib bo'lmaydi) */
-  previous: { from: string; to: string; totals: ColumnTotal[]; rows: number } | null;
+  /**
+   * Oldingi xuddi shuncha kun; unda yozuv bo'lmasa — null (solishtirib bo'lmaydi). since — daftar o'sha davr ichida boshlangan:
+   * chala davr bilan solishtirilsa, har yangi daftar «+200%» bo'lib ko'rinardi
+   */
+  previous: { from: string; to: string; totals: ColumnTotal[]; rows: number; since: string | null } | null;
   /** Yozilishi kerak edi, yozilmagan */
-  missing: Gap[];
+  missing: NoteGap[];
   /** Xodim «ma'lumot yo'q» degan kunlar */
-  skipped: Gap[];
+  skipped: NoteGap[];
   /** Qoldiq ustunlari: bir nechta odam yozsa — har birining oxirgi holati */
   lastBy: { columnId: string; by: { name: string; total: ColumnTotal }[] }[];
 }
@@ -32,8 +34,8 @@ function gaps(n: NotebookRecord, from: string, to: string, list: readonly NoteRo
   const computed = n.ask && n.active ? expectedDays(n.ask, from, to, Date.parse(n.askSince), now.getTime()).flatMap(day => peopleOf(n).map(p => keyOf(p.id, day))) : [];
   const want = new Set([...asked.filter(a => WAITING.has(a.status)).map(a => keyOf(a.personId, a.day)), ...computed]);
   const names = new Map([...want, ...skip].map(k => k.split('|')[0]).map(id => [id, personOf(n.businessId, id)?.name ?? "o'chirilgan xodim"]));
-  const gap = (key: string): Gap => { const [personId, day] = key.split('|'); return { day, personId, name: names.get(personId)! }; };
-  const sorted = (keys: string[]): Gap[] => keys.map(gap).sort((a, b) => a.day.localeCompare(b.day) || a.name.localeCompare(b.name));
+  const gap = (key: string): NoteGap => { const [personId, day] = key.split('|'); return { day, personId, name: names.get(personId)! }; };
+  const sorted = (keys: string[]): NoteGap[] => keys.map(gap).sort((a, b) => a.day.localeCompare(b.day) || a.name.localeCompare(b.name));
   return { missing: sorted([...want].filter(k => !filled.has(k) && !skip.has(k))), skipped: sorted([...skip].filter(k => !filled.has(k))) };
 }
 
@@ -44,6 +46,14 @@ const keep = (n: NotebookRecord, only: Only) => (r: NoteRow): boolean => (!only.
 
 const onlyOf = (g: Pick<NotebookReport, 'missing' | 'skipped'>, personId?: string) => (personId ? { missing: g.missing.filter(x => x.personId === personId), skipped: g.skipped.filter(x => x.personId === personId) } : g);
 
+/** Birinchi yozuv shuncha kunga kechiksa ham davr to'liq hisoblanadi: haftada yoki oyda bir marta so'raladigan daftar birinchi kuni yozilmaydi */
+const MONTHLY_GRACE = 30, WEEKLY_GRACE = 6, DAILY_GRACE = 1, WEEKLY_MAX_DAYS = 3;
+const graceOf = (ask: NoteAsk | null): number => (ask?.monthDay ? MONTHLY_GRACE : ask && ask.days.length > 0 && ask.days.length <= WEEKLY_MAX_DAYS ? WEEKLY_GRACE : DAILY_GRACE);
+function startedInside(n: NotebookRecord, from: string): string | null {
+  const first = rows.firstDay(n.id);
+  return first && first > iso(addDays(fromIso(from), graceOf(n.ask))) ? first : null;
+}
+
 export function reportOf(n: NotebookRecord, from: string, to: string, now = new Date(), only: Only = {}): NotebookReport {
   const pick = keep(n, only), all = rows.between(n.id, from, to), list = all.filter(pick), prev = before(from, to), old = rows.between(n.id, prev.from, prev.to).filter(pick), today = iso(now);
   const writers = [...new Map(list.map(r => [r.personId, r.by]))];
@@ -53,7 +63,7 @@ export function reportOf(n: NotebookRecord, from: string, to: string, now = new 
   });
   return {
     from, to, rows: list, totals: totalsOf(n.columns, list), lastBy,
-    previous: old.length ? { ...prev, totals: totalsOf(n.columns, old), rows: old.length } : null,
+    previous: old.length ? { ...prev, totals: totalsOf(n.columns, old), rows: old.length, since: startedInside(n, prev.from) } : null,
     ...onlyOf(gaps(n, from, to < today ? to : today, all, now), only.personId),
   };
 }

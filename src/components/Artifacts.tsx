@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Banknote, Cctv, Check, CheckCircle2, Download, Eye, FileText, Loader2, RotateCcw, ScrollText, Send, Users, X } from 'lucide-react';
-import type { Artifact, CameraShot, Doc, MoneyEntry, MoneyStatus, Outbound, RuleDraft, RuleDraftStatus, Task } from '../types';
+import { Banknote, Cctv, Check, CheckCircle2, Copy, Download, Eye, FileText, Loader2, NotebookPen, RotateCcw, ScrollText, Send, Users, X } from 'lucide-react';
+import type { Artifact, CameraShot, Doc, MoneyEntry, MoneyStatus, NotebookCard, Outbound, RuleDraft, RuleDraftStatus, Task } from '../types';
 import { api } from '../data/api';
 import { TEAM_NAME } from '../lib/crew';
+import { copyText } from '../lib/clipboard';
 import { download } from '../lib/download';
 import { dueLabel } from '../lib/week';
 import { useEventImage } from './Journal';
@@ -131,6 +132,52 @@ export function RuleCard({ rule, notify, onChange }: { rule: RuleDraft; notify: 
   );
 }
 
+/** Egasining gapidan tuzilgan daftar: «Ha» bosilmaguncha ochilmaydi va hech kimdan hech narsa so'ralmaydi */
+export function NotebookCardView({ card, notify, onChange }: { card: NotebookCard; notify: Notify; onChange: (c: NotebookCard) => void }) {
+  const [busy, run] = useAction(notify);
+  const decide = (yes: boolean) => run(yes ? 'yes' : 'no', async () => {
+    const r = await api.decideNotebook(card.id, yes);
+    onChange(r.card);
+    notify(r.text, !r.ok);
+  });
+  const copy = (url: string) => run(url, async () => { await copyText(url); notify('Havola nusxalandi — xodimga yuboring'); });
+  const done: Record<Exclude<RuleDraftStatus, 'pending'>, { text: string; tone: string }> = {
+    approved: { text: `${card.replaces ? "O'zgartirildi" : 'Ochildi'} — hisobi «Daftarlar» sahifasida`, tone: 'text-emerald-700' },
+    rejected: { text: card.replaces ? "O'zgartirilmadi" : 'Ochilmadi', tone: 'text-slate-400' },
+    expired: { text: 'Eskirgan — daftarni qaytadan ayting', tone: 'text-slate-400' },
+    superseded: { text: 'Tuzatildi — yangi karta pastda', tone: 'text-slate-400' },
+  };
+  return (
+    <section aria-label={`Daftar: ${card.name}`} className="rounded-2xl border border-slate-200 bg-white p-3.5">
+      <div className="flex items-start gap-2 text-sm font-bold text-slate-800"><NotebookPen className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" /><span>{card.name}{card.purpose && <span className="block font-normal text-slate-500">{card.purpose}</span>}</span></div>
+      <dl className="mt-2 space-y-1.5 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
+        <div className="flex gap-2"><dt className="w-16 shrink-0 text-slate-400">Nima</dt><dd><ol className="list-inside list-decimal space-y-0.5">{card.columns.map(c => <li key={c}>{c}</li>)}</ol></dd></div>
+        <div className="flex gap-2"><dt className="w-16 shrink-0 text-slate-400">Kim</dt><dd>{card.who.join(', ')}</dd></div>
+        <div className="flex gap-2"><dt className="w-16 shrink-0 text-slate-400">Qachon</dt><dd>{card.when}</dd></div>
+        {card.replaces && <div className="flex gap-2"><dt className="w-16 shrink-0 text-slate-400">O'rniga</dt><dd>{card.replaces}</dd></div>}
+      </dl>
+      {card.note && <p className="mt-2 whitespace-pre-line text-xs text-amber-700">{card.note}</p>}
+      {card.status === 'approved' && !!card.links?.length && (
+        <div className="mt-3 text-xs text-slate-500">
+          <p>Telegram'ga hali ulanmagan — havolani o'ziga yuboring, «Start»ni bosgach savollar boradi:</p>
+          <div className="mt-2 flex flex-wrap gap-2">{card.links.map(l => <Button key={l.url} size="sm" disabled={!!busy} onClick={() => copy(l.url)}><Copy className="h-3.5 w-3.5" aria-hidden="true" /> {l.name}</Button>)}</div>
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {card.status === 'pending' ? (
+          <>
+            <Button size="sm" variant="primary" disabled={!!busy} onClick={() => decide(true)}>
+              {busy === 'yes' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} {card.replaces ? "Ha, o'zgarsin" : 'Ha, ochilsin'}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => decide(false)}><X className="h-3.5 w-3.5" /> Yo'q</Button>
+            <span className="text-xs text-slate-400">{card.replaces ? "Hali o'zgarmagan" : 'Hali ochilmagan'}. Tuzatish uchun Palantir'ga ayting</span>
+          </>
+        ) : <span className={`text-xs font-bold ${done[card.status].tone}`}>{done[card.status].text}</span>}
+      </div>
+    </section>
+  );
+}
+
 export function FollowupCard({ outbound, notify, onChange }: { outbound: Outbound; notify: Notify; onChange: (o: Outbound) => void }) {
   const [busy, run] = useAction(notify);
   return (
@@ -227,6 +274,7 @@ export function ArtifactView({ a, notify, onChange, now }: {
     case 'task': return <TaskChip task={a.task} notify={notify} now={now} onChange={t => onChange({ type: 'task', task: t })} />;
     case 'camera': return <ShotCard shot={a.shot} />;
     case 'rule': return <RuleCard rule={a.rule} notify={notify} onChange={r => onChange({ type: 'rule', rule: r })} />;
+    case 'notebook': return <NotebookCardView card={a.card} notify={notify} onChange={c => onChange({ type: 'notebook', card: c })} />;
     // Eski yozuvlardagi olib tashlangan turlar (post) — ko'rsatilmaydi
     default: return null;
   }
